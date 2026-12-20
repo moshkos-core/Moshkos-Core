@@ -6,11 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Moshko's Core - Epic Games & Minecraft Adventures!">
     <title>Moshko's Core - Home</title>
-    <link rel="stylesheet" href="../design/style.css">
+    <link rel="icon" type="image/png" href="../images/logo.png">
+    <link rel="stylesheet" href="../design/style.css?v=22">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Inter:wght@300;400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800;900&family=Cinzel+Decorative:wght@700;900&family=Inter:wght@300;400;500;600;700&display=swap"
         rel="stylesheet">
     <!-- AOS Library -->
     <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
@@ -58,10 +59,24 @@
             <section id="about" class="section about-section">
                 <div class="container">
                     <h2 class="section-title" data-aos="fade-up" data-i18n="home.about.title">About Me</h2>
+                    <!-- Personal Stats -->
+                    <div class="timeline-stats home-stats" data-aos="fade-up" data-aos-delay="100">
+                        <div class="stat-card">
+                            <span class="stat-emoji">🌍</span>
+                            <span class="stat-number" id="home-stat-region" data-i18n="home.stat.region.value">Israel</span>
+                            <span class="stat-label" data-i18n="home.stat.region">Region</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-emoji">🎂</span>
+                            <span class="stat-number" id="home-stat-age">20</span>
+                            <span class="stat-label" data-i18n="home.stat.age">Age</span>
+                        </div>
+                    </div>
                     <div class="bio-single-column" data-aos="fade-up">
                         <div class="bio-card glass-card highlight-border" id="bioContent">
-                            <p data-i18n="home.about.p1">Cooking and chilling at the beach are my favorite ways to relax and recharge. These hobbies grant me the personal space where I can focus on myself and bridge tranquility with creativity.</p>
-                            <p data-i18n="home.about.p2">I have been playing Minecraft for 12 years, I specialize in building and managing professional Discord servers, including design and customization. I combine creativity and management to bring value to the communities I am a part of.</p>
+                            <p data-i18n="home.about.p1">I’m a creative person who enjoys aesthetics, design, and paying attention to the little details. I love expressing myself through creativity, editing, and art, and I enjoy turning ideas into reality. I always strive for high-quality results and like making sure everything is just the way I imagined it.</p>
+                            <p data-i18n="home.about.p2">In my free time, I love spending time at the beach, enjoying the sun and the sea, cooking and trying out new recipes, and going to the gym to stay active and work on myself. I also enjoy discovering new things, learning new skills, and exploring different interests.</p>
+                            <p data-i18n="home.about.p3">I would describe myself as someone with a strong sense of creativity and style, who values organization, self-improvement, and attention to detail. I enjoy challenging myself, putting effort into the things I love, and always finding new ways to grow and become a better version of myself.</p>
                         </div>
                     </div>
                 </div>
@@ -75,14 +90,10 @@
     </footer>
 
     <div id="ragdoll-container"></div>
-    <div class="skin-control-panel">
-        <input type="text" id="skin-username" placeholder="Minecraft Username" data-i18n="skin.placeholder" value="">
-        <button onclick="window.changeSkin(document.getElementById('skin-username').value)" data-i18n="skin.btn.change">Change Skin</button>
-        <button onclick="window.resetRagdoll()" style="background: #e74c3c;" data-i18n="skin.btn.reset">Reset</button>
-    </div>
 
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
     <script src="../core/sounds.js?v=20"></script>
+    <script src="../data/pages_config.js?v=22"></script>
     <script src="../data/info_data.js"></script>
     <script src="../data/updates_data.js"></script>
     <script src="../core/lang.js"></script>

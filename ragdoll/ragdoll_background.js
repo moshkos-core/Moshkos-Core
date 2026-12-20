@@ -1,19 +1,13 @@
 /*
     ragdoll_background.js
     Uses global THREE and CANNON libraries.
-    Features: 
-    - 3D Minecraft Ragdoll (Slim/Alex Model) with 2nd Layer
-    - Human-like Physics: Joint Motors for standing, realistic limits
-    - Interactive Physics
-    - Screen Boundaries & Scroll Sync
-    - "Living" behaviors: Wave, Dance, Look, Walk
+    Features:
+    - "Kick the Buddy"-inspired 3D plush ragdoll character wearing a Royal Purple shirt
+    - Collision-isolated limb groups (zero self-collision jitter)
+    - Smooth mouse & touch grabbing with capped impulse throwing
+    - Shared world & weapon simulation loop (Bomb, Anvil, Shock Orb, Homing Rocket)
 */
 
-// --- Configuration ---
-const DEFAULT_USERNAME = 'MoshkoThoughts_';
-const PIXEL_SCALE = 0.1; // Slightly smaller to fix "too big"
-
-// References to globals
 const THREE = window.THREE;
 const CANNON = window.CANNON;
 
@@ -21,289 +15,460 @@ var scene, camera, renderer, world;
 var ragdolls = [];
 var walls = [];
 var boundaries = [];
-var mouseConstraint;
+var mouseBody;
+var mouseConstraintConnection = null;
 var lastTime;
 window.lastInteractionTime = Date.now();
 
-// TNT grenade system globals
+// Weapon system globals (shared with tnt.js)
 var grenades = [];
 var draggedGrenade = null;
-var tntBounds = { bottom: -10, top: 10, left: -20, right: 20 }; // updated in animate
-var mouseVelocity = new (window.THREE ? window.THREE.Vector3 : Object)(); // velocity of mouseBody
+var tntBounds = { bottom: -10, top: 10, left: -20, right: 20 };
+var mouseVelocity = new (window.THREE ? window.THREE.Vector3 : Object)();
 var lastMousePos = { x: 0, y: 0, copy(v) { this.x = v.x; this.y = v.y; } };
 
-
-function saveRagdollState() {
-    if (ragdolls.length === 0) return;
-    const doll = ragdolls[0];
-    const state = {
-        username: doll.username,
-        parts: {}
+function getBuddyMaterials() {
+    if (BuddyRagdoll._mats) return BuddyRagdoll._mats;
+    BuddyRagdoll._mats = {
+        burlap: new THREE.MeshStandardMaterial({
+            color: 0xd2ad7e,
+            roughness: 0.88,
+            metalness: 0.04
+        }),
+        burlapDark: new THREE.MeshStandardMaterial({
+            color: 0xb78f5f,
+            roughness: 0.9,
+            metalness: 0.04
+        }),
+        purpleShirt: new THREE.MeshStandardMaterial({
+            color: 0x6d28d9,
+            roughness: 0.65,
+            metalness: 0.08
+        }),
+        purpleTrim: new THREE.MeshStandardMaterial({
+            color: 0x581c87,
+            roughness: 0.6,
+            metalness: 0.1
+        }),
+        purpleCollar: new THREE.MeshStandardMaterial({
+            color: 0x9333ea,
+            roughness: 0.55,
+            metalness: 0.12
+        }),
+        denim: new THREE.MeshStandardMaterial({
+            color: 0x26314a,
+            roughness: 0.78,
+            metalness: 0.06
+        }),
+        buttonBlack: new THREE.MeshStandardMaterial({
+            color: 0x110e17,
+            roughness: 0.25,
+            metalness: 0.35
+        }),
+        stitchThread: new THREE.MeshStandardMaterial({
+            color: 0x2c2219,
+            roughness: 0.9
+        }),
+        whiteThread: new THREE.MeshBasicMaterial({
+            color: 0xf8fafc
+        }),
+        shoeDark: new THREE.MeshStandardMaterial({
+            color: 0x1a1523,
+            roughness: 0.6,
+            metalness: 0.15
+        })
     };
-    for (const key in doll.parts) {
-        const body = doll.parts[key].body;
-        state.parts[key] = {
-            pos: { x: body.position.x, y: body.position.y, z: body.position.z },
-            quat: { x: body.quaternion.x, y: body.quaternion.y, z: body.quaternion.z, w: body.quaternion.w },
-            vel: { x: body.velocity.x, y: body.velocity.y, z: body.velocity.z },
-            angVel: { x: body.angularVelocity.x, y: body.angularVelocity.y, z: body.angularVelocity.z }
-        };
-    }
-    sessionStorage.setItem('ragdoll_state', JSON.stringify(state));
+    return BuddyRagdoll._mats;
 }
 
-window.addEventListener('beforeunload', saveRagdollState);
-// Also save on clicks to catch navigation faster
-window.addEventListener('click', (e) => {
-    if (e.target.closest('a')) saveRagdollState();
-});
-
-// 1.8 Skin Mapping (64x64) - SLIM (Alex) Model
-const SKIN_COORDS = {
-    head: {
-        base: { top: [8, 0, 8, 8], bottom: [16, 0, 8, 8], right: [0, 8, 8, 8], front: [8, 8, 8, 8], left: [16, 8, 8, 8], back: [24, 8, 8, 8] },
-        overlay: { top: [40, 0, 8, 8], bottom: [48, 0, 8, 8], right: [32, 8, 8, 8], front: [40, 8, 8, 8], left: [48, 8, 8, 8], back: [56, 8, 8, 8] }
-    },
-    body: {
-        base: { top: [20, 16, 8, 4], bottom: [28, 16, 8, 4], right: [16, 20, 4, 12], front: [20, 20, 8, 12], left: [28, 20, 4, 12], back: [32, 20, 8, 12] },
-        overlay: { top: [20, 32, 8, 4], bottom: [28, 32, 8, 4], right: [16, 36, 4, 12], front: [20, 36, 8, 12], left: [28, 36, 4, 12], back: [32, 36, 8, 12] }
-    },
-    armRight: {
-        base: { top: [44, 16, 3, 4], bottom: [47, 16, 3, 4], right: [40, 20, 4, 12], front: [44, 20, 3, 12], left: [47, 20, 4, 12], back: [51, 20, 3, 12] },
-        overlay: { top: [44, 32, 3, 4], bottom: [47, 32, 3, 4], right: [40, 36, 4, 12], front: [44, 36, 3, 12], left: [47, 36, 4, 12], back: [51, 36, 3, 12] }
-    },
-    armLeft: {
-        base: { top: [36, 48, 3, 4], bottom: [39, 48, 3, 4], right: [32, 52, 4, 12], front: [36, 52, 3, 12], left: [39, 52, 4, 12], back: [43, 52, 3, 12] },
-        overlay: { top: [52, 48, 3, 4], bottom: [55, 48, 3, 4], right: [48, 52, 4, 12], front: [52, 52, 3, 12], left: [55, 52, 4, 12], back: [59, 52, 3, 12] }
-    },
-    legRight: {
-        base: { top: [4, 16, 4, 4], bottom: [8, 16, 4, 4], right: [0, 20, 4, 12], front: [4, 20, 4, 12], left: [8, 20, 4, 12], back: [12, 20, 4, 12] },
-        overlay: { top: [4, 32, 4, 4], bottom: [8, 32, 4, 4], right: [0, 36, 4, 12], front: [4, 36, 4, 12], left: [8, 36, 4, 12], back: [12, 36, 4, 12] }
-    },
-    legLeft: {
-        base: { top: [20, 48, 4, 4], bottom: [24, 48, 4, 4], right: [16, 52, 4, 12], front: [20, 52, 4, 12], left: [24, 52, 4, 12], back: [28, 52, 4, 12] },
-        overlay: { top: [4, 48, 4, 4], bottom: [8, 48, 4, 4], right: [0, 52, 4, 12], front: [4, 52, 4, 12], left: [8, 52, 4, 12], back: [12, 52, 4, 12] }
-    }
-};
-
-class MinecraftRagdoll {
-    constructor(username, position) {
-        this.username = username || DEFAULT_USERNAME;
+class BuddyRagdoll {
+    constructor(position) {
         this.parts = {};
         this.constraints = [];
-        this.motors = []; // Store joint motors
         this.rootPosition = position;
         this.isLiving = true;
         this.currentState = 'IDLE';
-        this.stateTimer = 0;
-        this.nextStateChange = 2000;
-        this.recoveryTimer = 0;
-
-        // Animation state
-        this.walkCycle = 0;
-
-        // Physics Controller
+        this.damagePoints = 0;
+        this.nextDripAt = 0;
         this.physics = new RagdollPhysics(this);
-
-        this.init();
-    }
-
-    async init() {
-        // DO NOT WAIT. Spawn mesh immediately.
+        this.resetMaterialsToClean();
         this.createRagdoll();
-
-        // Load skin in background
-        this.loadSkin().then(() => {
-            this.updateSkin(this.username);
-        });
     }
 
-    async loadSkin() {
-        return new Promise((resolve) => {
-            const img = new Image();
-            img.crossOrigin = "Anonymous";
-            img.src = `https://minotar.net/skin/${this.username}`;
-            img.onload = () => {
-                this.skinImage = img;
-                resolve();
-            };
-            img.onerror = () => {
-                console.warn("Skin failed to load. Using fallback.");
-                this.skinImage = null; // Will trigger fallback grey/green
-                resolve();
-            };
-        });
+    resetMaterialsToClean() {
+        const mats = getBuddyMaterials();
+        mats.burlap.color.setHex(0xd2ad7e);
+        mats.burlap.emissive.setHex(0x000000);
+        mats.burlapDark.color.setHex(0xb78f5f);
+        mats.purpleShirt.color.setHex(0x6d28d9);
+        mats.purpleShirt.emissive.setHex(0x000000);
     }
 
-    async updateSkin(username) {
-        this.username = username || DEFAULT_USERNAME;
-        await this.loadSkin();
-        for (const key in this.parts) {
-            const part = this.parts[key];
-            const mesh = part.mesh;
+    updateDamageTint() {
+        const mats = getBuddyMaterials();
+        const ratio = Math.min(1, this.damagePoints / 120);
+        // Gradually stain burlap & shirt darker crimson/purple as Buddy accumulates damage
+        const cleanBurlap = new THREE.Color(0xd2ad7e);
+        const hurtBurlap = new THREE.Color(0xa85f55);
+        mats.burlap.color.copy(cleanBurlap).lerp(hurtBurlap, ratio * 0.72);
+        mats.burlap.emissive.setRGB(0.14 * ratio, 0.01 * ratio, 0.01 * ratio);
 
-            // Box materials: [+X, -X, +Y, -Y, +Z, -Z]
-            // Standard Three.js Order correctly mapped to Minecraft Face Names
-            const materialsBase = [
-                this.getTexture(key, 'right', false),  // +X (Right)
-                this.getTexture(key, 'left', false),   // -X (Left)
-                this.getTexture(key, 'top', false),    // +Y
-                this.getTexture(key, 'bottom', false), // -Y
-                this.getTexture(key, 'front', false),  // +Z
-                this.getTexture(key, 'back', false)    // -Z
-            ];
-            mesh.material = materialsBase;
+        const cleanDark = new THREE.Color(0xb78f5f);
+        const hurtDark = new THREE.Color(0x8a473f);
+        mats.burlapDark.color.copy(cleanDark).lerp(hurtDark, ratio * 0.72);
 
-            if (mesh.children.length > 0) {
-                const materialsOverlay = [
-                    this.getTexture(key, 'right', true),
-                    this.getTexture(key, 'left', true),
-                    this.getTexture(key, 'top', true),
-                    this.getTexture(key, 'bottom', true),
-                    this.getTexture(key, 'front', true),
-                    this.getTexture(key, 'back', true)
-                ];
-                mesh.children[0].material = materialsOverlay;
+        const cleanShirt = new THREE.Color(0x6d28d9);
+        const hurtShirt = new THREE.Color(0x4c1238);
+        mats.purpleShirt.color.copy(cleanShirt).lerp(hurtShirt, ratio * 0.75);
+        mats.purpleShirt.emissive.setRGB(0.12 * ratio, 0, 0.03 * ratio);
+    }
+
+    restoreDamage(points) {
+        this.damagePoints = Math.max(0, points || 0);
+        this.updateDamageTint();
+        const scarCount = Math.min(28, Math.floor(this.damagePoints / 4));
+        const partList = Object.values(this.parts);
+        for (let i = 0; i < scarCount; i++) {
+            const p = partList[i % partList.length];
+            if (p && p.body) {
+                addDamageDecal(this, p, {
+                    x: p.body.position.x + (Math.random() - 0.5) * 0.4,
+                    y: p.body.position.y + (Math.random() - 0.5) * 0.5
+                }, { ratio: Math.min(1, this.damagePoints / 120) });
             }
-            mesh.visible = true; // Reveal after skin load
         }
-    }
-
-    getTexture(partName, face, isOverlay) {
-        if (!this.skinImage) {
-            return new THREE.MeshLambertMaterial({
-                color: isOverlay ? 0x000000 : (partName === 'head' ? 0xFF0000 : 0x00FF00),
-                transparent: true,
-                opacity: isOverlay ? 0 : 1
-            });
-        }
-
-        const layer = isOverlay ? SKIN_COORDS[partName].overlay : SKIN_COORDS[partName].base;
-        const coords = layer[face];
-        const [x, y, w, h] = coords;
-
-        const canvas = document.createElement('canvas');
-        canvas.width = w; canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, w, h);
-
-        // Flip Fix: Side textures in Minecraft skins are often mirrored in 3D views
-        if (face === 'left' || face === 'right') {
-            ctx.save();
-            ctx.translate(w, 0);
-            ctx.scale(-1, 1);
-            ctx.drawImage(this.skinImage, x, y, w, h, 0, 0, w, h);
-            ctx.restore();
-        } else {
-            ctx.drawImage(this.skinImage, x, y, w, h, 0, 0, w, h);
-        }
-
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.magFilter = THREE.NearestFilter;
-        texture.minFilter = THREE.NearestFilter;
-
-        return new THREE.MeshLambertMaterial({
-            map: texture,
-            transparent: true,
-            side: THREE.FrontSide,
-            alphaTest: 0.5
-        });
     }
 
     createRagdoll() {
-        const createPart = (name, w, h, d, x, y, z, mass) => {
-            const geo = new THREE.BoxGeometry(w * PIXEL_SCALE, h * PIXEL_SCALE, d * PIXEL_SCALE);
-            const mat = new THREE.MeshLambertMaterial({ color: 0x888888 });
-            const mesh = new THREE.Mesh(geo, mat);
+        const mats = getBuddyMaterials();
+        const physMat = new CANNON.Material({ friction: 0.65, restitution: 0.12 });
 
-            // 2nd Layer (Overlay)
-            const oScale = 1.08;
-            const overlayGeo = new THREE.BoxGeometry(w * PIXEL_SCALE * oScale, h * PIXEL_SCALE * oScale, d * PIXEL_SCALE * oScale);
-            const overlayMat = new THREE.MeshLambertMaterial({ transparent: true, opacity: 1, alphaTest: 0.5 });
-            const overlayMesh = new THREE.Mesh(overlayGeo, overlayMat);
-            mesh.add(overlayMesh);
+        // Group 2 collides ONLY with world boundaries & weapons (Group 1), NEVER with other ragdoll limbs!
+        const createPart = (group, halfExtents, x, y, mass, isSphere = false) => {
+            scene.add(group);
 
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
-            mesh.visible = false; // Fix: Hide until skin loads
-            scene.add(mesh);
+            const shape = isSphere
+                ? new CANNON.Sphere(halfExtents[0])
+                : new CANNON.Box(new CANNON.Vec3(halfExtents[0], halfExtents[1], halfExtents[2]));
 
-            const shape = new CANNON.Box(new CANNON.Vec3(w * PIXEL_SCALE * 0.5, h * PIXEL_SCALE * 0.5, d * PIXEL_SCALE * 0.5));
             const body = new CANNON.Body({
-                mass: mass,
-                position: new CANNON.Vec3(x, y, z),
-                material: new CANNON.Material({ friction: 0.8, restitution: 0.0 })
+                mass,
+                position: new CANNON.Vec3(x, y, 0),
+                material: physMat,
+                collisionFilterGroup: 2,
+                collisionFilterMask: 1
             });
             body.addShape(shape);
-            body.linearDamping = 0.5;
-            body.angularDamping = 0.7;
+            body.linearDamping = 0.38;
+            body.angularDamping = 0.58;
             world.addBody(body);
 
-            return { mesh, body };
+            return { mesh: group, body };
         };
 
         const pos = this.rootPosition;
-        const START_Y = pos.y;
-        const START_Z = 10; // Move it physically closer to the front
+        const Y = pos.y;
 
-        this.parts.head = createPart('head', 8, 8, 8, pos.x, START_Y + 10 * PIXEL_SCALE, START_Z, 1.2);
-        this.parts.body = createPart('body', 8, 12, 4, pos.x, START_Y, START_Z, 12);
-        this.parts.armLeft = createPart('armLeft', 3, 12, 4, pos.x - 5.5 * PIXEL_SCALE, START_Y, START_Z, 2);
-        this.parts.armRight = createPart('armRight', 3, 12, 4, pos.x + 5.5 * PIXEL_SCALE, START_Y, START_Z, 2);
-        this.parts.legLeft = createPart('legLeft', 4, 12, 4, pos.x - 2.0 * PIXEL_SCALE, START_Y - 12 * PIXEL_SCALE, START_Z, 6);
-        this.parts.legRight = createPart('legRight', 4, 12, 4, pos.x + 2.0 * PIXEL_SCALE, START_Y - 12 * PIXEL_SCALE, START_Z, 6);
+        // 1. HEAD — Cute round burlap plush head with button eyes & stitched smile
+        const headGroup = new THREE.Group();
+        const headBall = new THREE.Mesh(new THREE.SphereGeometry(0.43, 24, 20), mats.burlap);
+        headBall.scale.set(1.04, 0.96, 0.96);
+        headGroup.add(headBall);
 
-        // --- JOINTS (Using STABLE PointToPointConstraint) ---
+        // Center cloth seam stitches on forehead
+        for (let i = 0; i < 4; i++) {
+            const st = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.02, 0.03), mats.stitchThread);
+            st.position.set(0, 0.20 + i * 0.06, 0.39 - i * 0.035);
+            headGroup.add(st);
+        }
+
+        // Cute plush round ears
+        [-0.42, 0.42].forEach(earX => {
+            const ear = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mats.burlapDark);
+            ear.scale.set(0.75, 1.0, 0.75);
+            ear.position.set(earX, 0.0, 0);
+            headGroup.add(ear);
+        });
+
+        // Glossy black button eyes with white X-thread stitches (and hurt crimson flash!)
+        this.hurtOverlays = [];
+        this.hurtUntil = 0;
+        this.damageMarks = [];
+        [-0.145, 0.145].forEach(eyeX => {
+            const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.035, 16), mats.buttonBlack);
+            btn.rotation.x = Math.PI / 2;
+            btn.position.set(eyeX, 0.06, 0.40);
+            headGroup.add(btn);
+
+            const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.014, 0.015), mats.whiteThread);
+            t1.position.set(eyeX, 0.06, 0.42);
+            t1.rotation.z = Math.PI / 4;
+            headGroup.add(t1);
+
+            const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.014, 0.015), mats.whiteThread);
+            t2.position.set(eyeX, 0.06, 0.42);
+            t2.rotation.z = -Math.PI / 4;
+            headGroup.add(t2);
+
+            const hurtMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            const hx1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.02), hurtMat);
+            hx1.position.set(eyeX, 0.06, 0.435);
+            hx1.rotation.z = Math.PI / 4;
+            hx1.visible = false;
+            headGroup.add(hx1);
+
+            const hx2 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.02), hurtMat);
+            hx2.position.set(eyeX, 0.06, 0.435);
+            hx2.rotation.z = -Math.PI / 4;
+            hx2.visible = false;
+            headGroup.add(hx2);
+            this.hurtOverlays.push(hx1, hx2);
+        });
+
+        // Stitched curved Buddy smile
+        const smilePts = [
+            [-0.16, -0.09, 0.39, 0.4],
+            [-0.08, -0.14, 0.41, 0.2],
+            [0.0, -0.155, 0.415, 0],
+            [0.08, -0.14, 0.41, -0.2],
+            [0.16, -0.09, 0.39, -0.4]
+        ];
+        smilePts.forEach(([sx, sy, sz, rot]) => {
+            const seg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 0.025), mats.stitchThread);
+            seg.position.set(sx, sy, sz);
+            seg.rotation.z = rot;
+            headGroup.add(seg);
+
+            const tick = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.048, 0.025), mats.stitchThread);
+            tick.position.set(sx, sy, sz);
+            tick.rotation.z = rot;
+            headGroup.add(tick);
+        });
+
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.22, 14), mats.burlapDark);
+        neck.position.set(0, -0.39, 0);
+        headGroup.add(neck);
+
+        this.parts.head = createPart(headGroup, [0.43], pos.x, Y + 1.0, 1.4, true);
+
+        // 2. TORSO — Plump rounded Purple Shirt + Denim Pelvis
+        const bodyGroup = new THREE.Group();
+
+        const shirtTorso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.68, 20), mats.purpleShirt);
+        shirtTorso.scale.set(1.06, 1.0, 0.72);
+        shirtTorso.position.set(0, 0.16, 0);
+        bodyGroup.add(shirtTorso);
+
+        const shirtChest = new THREE.Mesh(new THREE.SphereGeometry(0.41, 20, 16), mats.purpleShirt);
+        shirtChest.scale.set(1.08, 0.78, 0.74);
+        shirtChest.position.set(0, 0.24, 0);
+        bodyGroup.add(shirtChest);
+
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.045, 10, 20), mats.purpleCollar);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.set(0, 0.48, 0.02);
+        bodyGroup.add(collar);
+
+        const shirtHem = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.07, 20), mats.purpleTrim);
+        shirtHem.scale.set(1.06, 1.0, 0.73);
+        shirtHem.position.set(0, -0.17, 0);
+        bodyGroup.add(shirtHem);
+
+        const pantsTop = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.39, 0.22, 18), mats.denim);
+        pantsTop.scale.set(1.04, 1.0, 0.72);
+        pantsTop.position.set(0, -0.29, 0);
+        bodyGroup.add(pantsTop);
+
+        const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.39, 18, 14), mats.denim);
+        pelvis.scale.set(1.05, 0.62, 0.72);
+        pelvis.position.set(0, -0.42, 0);
+        bodyGroup.add(pelvis);
+
+        this.parts.body = createPart(bodyGroup, [0.46, 0.54, 0.28], pos.x, Y, 11);
+
+        // 3. ARMS — Purple short sleeves on upper arm -> warm stitched burlap forearms & plump hands
+        const buildUpperArm = (sideX) => {
+            const g = new THREE.Group();
+            const sleeveCap = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), mats.purpleShirt);
+            sleeveCap.position.set(0, 0.22, 0);
+            g.add(sleeveCap);
+
+            const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.175, 0.28, 14), mats.purpleShirt);
+            sleeve.position.set(0, 0.11, 0);
+            g.add(sleeve);
+
+            const sleeveHem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.045, 14), mats.purpleTrim);
+            sleeveHem.position.set(0, -0.02, 0);
+            g.add(sleeveHem);
+
+            const armCloth = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.26, 14), mats.burlap);
+            armCloth.position.set(0, -0.14, 0);
+            g.add(armCloth);
+
+            const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), mats.burlapDark);
+            elbow.position.set(0, -0.25, 0);
+            g.add(elbow);
+
+            return createPart(g, [0.14, 0.26, 0.14], pos.x + sideX * 0.48, Y + 0.13, 1.4);
+        };
+
+        const buildLowerArm = (sideX) => {
+            const g = new THREE.Group();
+            const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.42, 14), mats.burlap);
+            forearm.position.set(0, 0.03, 0);
+            g.add(forearm);
+
+            const wristStitch = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.035, 12), mats.burlapDark);
+            wristStitch.position.set(0, -0.15, 0);
+            g.add(wristStitch);
+
+            const hand = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), mats.burlap);
+            hand.scale.set(1.0, 1.12, 0.88);
+            hand.position.set(0, -0.24, 0);
+            g.add(hand);
+
+            const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), mats.burlapDark);
+            thumb.position.set(-sideX * 0.11, -0.20, 0.05);
+            g.add(thumb);
+
+            return createPart(g, [0.12, 0.25, 0.12], pos.x + sideX * 0.48, Y - 0.36, 1.1);
+        };
+
+        this.parts.armLeftUpper = buildUpperArm(-1);
+        this.parts.armRightUpper = buildUpperArm(1);
+        this.parts.armLeftLower = buildLowerArm(-1);
+        this.parts.armRightLower = buildLowerArm(1);
+
+        // 4. LEGS — Denim pants + stitched cuffs + cute rounded shoes
+        const buildUpperLeg = (sideX) => {
+            const g = new THREE.Group();
+            const hip = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 12), mats.denim);
+            hip.position.set(0, 0.28, 0);
+            g.add(hip);
+
+            const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.155, 0.56, 14), mats.denim);
+            g.add(thigh);
+
+            const knee = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), mats.denim);
+            knee.position.set(0, -0.30, 0);
+            g.add(knee);
+
+            return createPart(g, [0.17, 0.30, 0.17], pos.x + sideX * 0.22, Y - 0.82, 2.8);
+        };
+
+        const buildLowerLeg = (sideX) => {
+            const g = new THREE.Group();
+            const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.135, 0.52, 14), mats.denim);
+            shin.position.set(0, 0.03, 0);
+            g.add(shin);
+
+            const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.06, 14), mats.burlapDark);
+            cuff.position.set(0, -0.20, 0);
+            g.add(cuff);
+
+            const foot = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), mats.shoeDark);
+            foot.scale.set(0.95, 0.68, 1.35);
+            foot.position.set(0, -0.27, 0.07);
+            g.add(foot);
+
+            const sole = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.38), mats.whiteThread);
+            sole.position.set(0, -0.335, 0.07);
+            g.add(sole);
+
+            return createPart(g, [0.15, 0.36, 0.16], pos.x + sideX * 0.22, Y - 1.42, 2.4);
+        };
+
+        this.parts.legLeftUpper = buildUpperLeg(-1);
+        this.parts.legRightUpper = buildUpperLeg(1);
+        this.parts.legLeftLower = buildLowerLeg(-1);
+        this.parts.legRightLower = buildLowerLeg(1);
+
+        // Joints
         const createJoint = (body1, body2, pivot1, pivot2) => {
-            const constraint = new CANNON.PointToPointConstraint(body1, pivot1, body2, pivot2);
-            constraint.collideConnected = false; // Disable self-collision to prevent high-speed explosions
+            const constraint = new CANNON.PointToPointConstraint(
+                body1, new CANNON.Vec3(pivot1[0], pivot1[1], 0),
+                body2, new CANNON.Vec3(pivot2[0], pivot2[1], 0),
+                1e6
+            );
+            constraint.collideConnected = false;
             world.addConstraint(constraint);
             this.constraints.push(constraint);
             return constraint;
         };
 
-        // HeadPivot - Top of body
-        // HEAD JOINT REMOVED: Managed manually for perfect stillness
-        /*
-        createJoint(this.parts.body.body, this.parts.head.body,
-            new CANNON.Vec3(0, 6.2 * PIXEL_SCALE, 0),
-            new CANNON.Vec3(0, -4.2 * PIXEL_SCALE, 0));
-        */
+        createJoint(this.parts.body.body, this.parts.head.body, [0, 0.56], [0, -0.44]);
+        createJoint(this.parts.body.body, this.parts.armLeftUpper.body, [-0.48, 0.38], [0, 0.25]);
+        createJoint(this.parts.body.body, this.parts.armRightUpper.body, [0.48, 0.38], [0, 0.25]);
+        createJoint(this.parts.armLeftUpper.body, this.parts.armLeftLower.body, [0, -0.25], [0, 0.24]);
+        createJoint(this.parts.armRightUpper.body, this.parts.armRightLower.body, [0, -0.25], [0, 0.24]);
 
-        // Arms
-        this.jointArmL = createJoint(this.parts.body.body, this.parts.armLeft.body,
-            new CANNON.Vec3(-4.0 * PIXEL_SCALE, 5.5 * PIXEL_SCALE, 0),
-            new CANNON.Vec3(1.5 * PIXEL_SCALE, 6 * PIXEL_SCALE, 0));
+        createJoint(this.parts.body.body, this.parts.legLeftUpper.body, [-0.22, -0.52], [0, 0.30]);
+        createJoint(this.parts.body.body, this.parts.legRightUpper.body, [0.22, -0.52], [0, 0.30]);
+        createJoint(this.parts.legLeftUpper.body, this.parts.legLeftLower.body, [0, -0.30], [0, 0.30]);
+        createJoint(this.parts.legRightUpper.body, this.parts.legRightLower.body, [0, -0.30], [0, 0.30]);
 
-        this.jointArmR = createJoint(this.parts.body.body, this.parts.armRight.body,
-            new CANNON.Vec3(4.0 * PIXEL_SCALE, 5.5 * PIXEL_SCALE, 0),
-            new CANNON.Vec3(-1.5 * PIXEL_SCALE, 6 * PIXEL_SCALE, 0));
-
-        // Set initial resting pose (~5:50 and ~6:10) to prevent clipping at spawn
-        // Right Arm (~5:50) -> 0.10 radians
-        this.parts.armRight.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), 0.10);
-        // Left Arm (~6:10) -> -0.10 radians
-        this.parts.armLeft.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -0.10);
-
-        // Legs
-        this.jointLegL = createJoint(this.parts.body.body, this.parts.legLeft.body,
-            new CANNON.Vec3(-2.3 * PIXEL_SCALE, -6.2 * PIXEL_SCALE, 0),
-            new CANNON.Vec3(0, 6.2 * PIXEL_SCALE, 0));
-
-        this.jointLegR = createJoint(this.parts.body.body, this.parts.legRight.body,
-            new CANNON.Vec3(2.3 * PIXEL_SCALE, -6.2 * PIXEL_SCALE, 0),
-            new CANNON.Vec3(0, 6.2 * PIXEL_SCALE, 0));
+        // Initial resting pose
+        this.parts.armRightUpper.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), 0.18);
+        this.parts.armLeftUpper.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -0.18);
+        this.parts.armRightLower.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), 0.34);
+        this.parts.armLeftLower.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), -0.34);
 
         ragdolls.push(this);
-        window.character = this; // Added character global alias
+        window.character = this;
+
+        // Attach wall/floor slam hurt listeners on main body parts
+        ['head', 'body', 'armLeftLower', 'armRightLower', 'legLeftLower', 'legRightLower'].forEach(k => {
+            const part = this.parts[k];
+            if (!part) return;
+            part.body.addEventListener('collide', (ev) => {
+                if (!ev.body || ev.body.collisionFilterGroup !== 1) return;
+                const impact = Math.abs(ev.contact.getImpactVelocityAlongNormal());
+                if (impact > 7.5 && window.hurtBuddy) {
+                    const intensity = Math.min(1.6, (impact - 6.0) / 10.0);
+                    window.hurtBuddy(part, part.body.position, intensity, { jump: false });
+                }
+            });
+        });
     }
 
     update(time, dt) {
+        const now = Date.now();
+        if (this.hurtOverlays && this.hurtOverlays.length) {
+            const isHurt = now < (this.hurtUntil || 0);
+            this.hurtOverlays.forEach(o => { o.visible = isHurt; });
+        }
+
+        // Periodic passive blood drips when heavily injured
+        if (this.damagePoints >= 35 && now >= (this.nextDripAt || 0) && this.parts.body) {
+            const ratio = Math.min(1, this.damagePoints / 120);
+            const interval = 950 - ratio * 650; // drips faster the more injured he is
+            this.nextDripAt = now + interval;
+
+            const partKeys = ['head', 'body', 'armLeftLower', 'armRightLower', 'legLeftLower', 'legRightLower'];
+            const pick = this.parts[partKeys[Math.floor(Math.random() * partKeys.length)]] || this.parts.body;
+            if (pick?.body) {
+                if (!window.globalExplosions) window.globalExplosions = [];
+                const drop = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.08, 0.12, 0.08),
+                    new THREE.MeshBasicMaterial({ color: 0xb91c1c, transparent: true, opacity: 0.9 })
+                );
+                drop.position.set(
+                    pick.body.position.x + (Math.random() - 0.5) * 0.35,
+                    pick.body.position.y - 0.15,
+                    0.28
+                );
+                drop.userData.vel = new THREE.Vector3((Math.random() - 0.5) * 1.2, -1.5, 0);
+                drop.userData.rot = new THREE.Vector3(0, 0, 0);
+                scene.add(drop);
+                window.globalExplosions.push({ life: 0, LIFE: 0.65, flash: null, core: null, shockwave: null, particles: [drop] });
+            }
+        }
+
         if (this.parts.body) {
-            const b = this.parts.body.body;
-            const pos = b.position;
-            if (pos.length() > 200 || isNaN(pos.x) || pos.y < -50) {
+            const pos = this.parts.body.body.position;
+            if (pos.length() > 160 || isNaN(pos.x) || pos.y < -55) {
                 if (window.respawnRagdoll) window.respawnRagdoll();
+                return;
             }
         }
 
@@ -319,8 +484,28 @@ class MinecraftRagdoll {
     }
 }
 
-// --- Initialization ---
+function saveRagdollState() {
+    if (ragdolls.length === 0) return;
+    const doll = ragdolls[0];
+    const state = { damagePoints: doll.damagePoints || 0, parts: {} };
+    for (const key in doll.parts) {
+        const body = doll.parts[key].body;
+        state.parts[key] = {
+            pos: { x: body.position.x, y: body.position.y, z: body.position.z },
+            quat: { x: body.quaternion.x, y: body.quaternion.y, z: body.quaternion.z, w: body.quaternion.w },
+            vel: { x: body.velocity.x, y: body.velocity.y, z: body.velocity.z },
+            angVel: { x: body.angularVelocity.x, y: body.angularVelocity.y, z: body.angularVelocity.z }
+        };
+    }
+    sessionStorage.setItem('ragdoll_state', JSON.stringify(state));
+}
 
+window.addEventListener('beforeunload', saveRagdollState);
+window.addEventListener('click', (e) => {
+    if (e.target && typeof e.target.closest === 'function' && e.target.closest('a')) {
+        saveRagdollState();
+    }
+});
 
 let animationId = null;
 let isInitialized = false;
@@ -330,17 +515,18 @@ async function init() {
     isInitialized = true;
 
     if (animationId) cancelAnimationFrame(animationId);
-    if (ragdolls.length > 0) ragdolls = [];
+    ragdolls = [];
 
     scene = new THREE.Scene();
 
     camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-    camera.position.set(0, 0, 40); // Moved back slightly to compensate for doll being at Z: 10
-    camera.lookAt(0, 0, 10);
+    camera.position.set(0, 0, 40);
+    camera.lookAt(0, 0, 0);
 
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = false;
     renderer.domElement.id = 'ragdollCanvas';
     renderer.domElement.style.position = 'fixed';
     renderer.domElement.style.top = '0';
@@ -351,91 +537,102 @@ async function init() {
     renderer.domElement.style.pointerEvents = 'none';
     renderer.domElement.style.display = 'block';
 
-    // Direct Body Append to ensure no parent constraints
     document.body.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    // Warm key light + soft fill + subtle royal purple rim
+    const ambientLight = new THREE.AmbientLight(0xeae0f8, 0.72);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-    dirLight.position.set(10, 20, 10);
-    dirLight.castShadow = true;
-    scene.add(dirLight);
+    const keyLight = new THREE.DirectionalLight(0xfff7ed, 0.95);
+    keyLight.position.set(10, 18, 18);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xa855f7, 0.55);
+    rimLight.position.set(-12, 8, -8);
+    scene.add(rimLight);
 
     world = new CANNON.World();
     world.gravity.set(0, -30, 0);
     world.broadphase = new CANNON.NaiveBroadphase();
-    world.solver.iterations = 15; // Massive lag fix (was 100!)
-    world.allowSleep = true; // Objects use 0% CPU when resting
+    world.solver.iterations = 24;
+    world.allowSleep = false;
 
     createBoundaries();
-    updateWalls();
+    updateBounds();
     initMouseInteraction();
-
-    // REINFORCEMENT: Update walls multiple times as elements & layout settle
-    [500, 1500, 3000, 6000].forEach(delay => {
-        setTimeout(() => updateWalls(), delay);
-    });
-
-    // PERSISTENCE: Check for saved physical state first (for page transition)
-    let savedPhysicalState = sessionStorage.getItem('ragdoll_state');
-    let startUser = localStorage.getItem('ragdoll_username') || DEFAULT_USERNAME;
-
-    // Update input field ONLY if a saved skin exists
-    const skinInput = document.getElementById('skin-username');
-    if (skinInput && localStorage.getItem('ragdoll_username')) skinInput.value = localStorage.getItem('ragdoll_username');
 
     window.lastInteractionTime = Date.now();
 
+    let savedPhysicalState = sessionStorage.getItem('ragdoll_state');
     if (savedPhysicalState) {
         try {
             const state = JSON.parse(savedPhysicalState);
-            sessionStorage.removeItem('ragdoll_state'); // Clear so refresh resets him
-            const doll = new MinecraftRagdoll(state.username, state.parts.body.pos);
-            // Restore every part's full physics state
-            for (const key in state.parts) {
-                if (doll.parts[key]) {
-                    const b = doll.parts[key].body;
-                    const s = state.parts[key];
-                    b.position.set(s.pos.x, s.pos.y, s.pos.z);
-                    b.quaternion.set(s.quat.x, s.quat.y, s.quat.z, s.quat.w);
-                    b.velocity.set(s.vel.x, s.vel.y, s.vel.z);
-                    b.angularVelocity.set(s.angVel.x, s.angVel.y, s.angVel.z);
+            sessionStorage.removeItem('ragdoll_state');
+            if (state.parts && state.parts.body && state.parts.armLeftUpper) {
+                const doll = new BuddyRagdoll(state.parts.body.pos);
+                for (const key in state.parts) {
+                    if (doll.parts[key]) {
+                        const b = doll.parts[key].body;
+                        const s = state.parts[key];
+                        b.position.set(s.pos.x, s.pos.y, s.pos.z);
+                        b.quaternion.set(s.quat.x, s.quat.y, s.quat.z, s.quat.w);
+                        b.velocity.set(s.vel.x, s.vel.y, s.vel.z);
+                        b.angularVelocity.set(s.angVel.x, s.angVel.y, s.angVel.z);
+                    }
                 }
+                if (state.damagePoints) doll.restoreDamage(state.damagePoints);
+            } else {
+                spawnDefault();
             }
         } catch (e) {
-            console.error("Failed to restore ragdoll state", e);
-            spawnDefault(startUser);
+            spawnDefault();
         }
     } else {
-        spawnDefault(startUser);
+        spawnDefault();
     }
 
-    function spawnDefault(user) {
-        const dist = Math.abs(camera.position.z - 10);
+    function spawnDefault() {
+        const dist = camera.position.z;
         const vFOV = THREE.MathUtils.degToRad(camera.fov);
         const height = 2 * Math.tan(vFOV / 2) * dist;
         const width = height * camera.aspect;
-        const spawnX = (width / 2) * 0.5;
-        new MinecraftRagdoll(user, { x: spawnX, y: 10, z: 10 });
+        const spawnX = (width / 2) * 0.45;
+        new BuddyRagdoll({ x: spawnX, y: 6, z: 0 });
     }
 
     window.updateRagdollWalls = updateWalls;
-    window.addEventListener('resize', () => {
-        onWindowResize();
-        window.updateRagdollWalls();
-    });
+    window.addEventListener('resize', onWindowResize);
     window.addEventListener('mousemove', onMouseMove);
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('mouseleave', onMouseUp); // Safety for when mouse leaves window
+    window.addEventListener('mouseleave', onMouseUp);
 
-    // Watch for DOM changes to update walls dynamically
-    const observer = new MutationObserver(() => updateWalls());
-    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length > 0) {
+            onMouseDown({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY, target: e.target, button: 0 });
+        }
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches.length > 0) {
+            onMouseMove({ clientX: e.touches[0].clientX, clientY: e.touches[0].clientY });
+        }
+    }, { passive: true });
+    window.addEventListener('touchend', onMouseUp);
+    window.addEventListener('touchcancel', onMouseUp);
 
     lastTime = performance.now();
     animate(lastTime);
+}
+
+function updateBounds() {
+    const dist = camera.position.z;
+    const vFOV = THREE.MathUtils.degToRad(camera.fov);
+    const h = 2 * Math.tan(vFOV / 2) * dist * 0.95;
+    const w = h * camera.aspect;
+    tntBounds.bottom = -h / 2;
+    tntBounds.top = h / 2;
+    tntBounds.left = -w / 2;
+    tntBounds.right = w / 2;
 }
 
 function createBoundaries() {
@@ -451,7 +648,7 @@ function createBoundaries() {
     const width = fullWidth * 0.95;
     const thickness = 200;
 
-    createBoundary(new CANNON.Vec3(0, -height / 2 - thickness / 2, 0), new CANNON.Vec3(width * 2, thickness, 50), 0.8);
+    createBoundary(new CANNON.Vec3(0, -height / 2 - thickness / 2, 0), new CANNON.Vec3(width * 2, thickness, 50), 0.75);
     createBoundary(new CANNON.Vec3(0, height / 2 + thickness / 2, 0), new CANNON.Vec3(width * 2, thickness, 50), 0.1);
     createBoundary(new CANNON.Vec3(-width / 2 - thickness / 2, 0, 0), new CANNON.Vec3(thickness, height * 2, 50), 0.1);
     createBoundary(new CANNON.Vec3(width / 2 + thickness / 2, 0, 0), new CANNON.Vec3(thickness, height * 2, 50), 0.1);
@@ -463,7 +660,9 @@ function createBoundary(pos, size, friction) {
     const body = new CANNON.Body({
         mass: 0,
         type: CANNON.Body.STATIC,
-        material: new CANNON.Material({ friction: friction, restitution: 0.1 })
+        material: new CANNON.Material({ friction, restitution: 0.15 }),
+        collisionFilterGroup: 1,
+        collisionFilterMask: -1
     });
     body.position.copy(pos);
     body.addShape(shape);
@@ -474,13 +673,7 @@ function createBoundary(pos, size, friction) {
 function updateWalls() {
     walls.forEach(body => world.removeBody(body));
     walls = [];
-    // Dynamic walls (buttons, etc.) are now disabled as requested
 }
-
-let mouseBody;
-let mouseConstraintConnection;
-const raycaster = new THREE.Raycaster();
-const mouse = new THREE.Vector2();
 
 function initMouseInteraction() {
     const shape = new CANNON.Sphere(0.1);
@@ -488,10 +681,24 @@ function initMouseInteraction() {
     mouseBody.type = CANNON.Body.KINEMATIC;
     mouseBody.addShape(shape);
     mouseBody.collisionFilterGroup = 0;
+    mouseBody.collisionFilterMask = 0;
     world.addBody(mouseBody);
 }
 
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+function isMeshInsideGroup(obj, group) {
+    let cur = obj;
+    while (cur) {
+        if (cur === group) return true;
+        cur = cur.parent;
+    }
+    return false;
+}
+
 function onMouseMove(e) {
+    if (document.body.classList.contains('ragdoll-disabled')) return;
     mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
     mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
     window.mouseNormalized = mouse;
@@ -502,10 +709,10 @@ function onMouseMove(e) {
     raycaster.ray.intersectPlane(planeZ, target);
 
     if (target) {
-        const margin = 1.0;
+        const margin = 0.7;
         const cx = Math.max(tntBounds.left + margin, Math.min(tntBounds.right - margin, target.x));
         const cy = Math.max(tntBounds.bottom + margin, Math.min(tntBounds.top - margin, target.y));
-        
+
         mouseBody.position.set(cx, cy, 0);
         if (mouseConstraintConnection) {
             mouseConstraintConnection.bodyB.wakeUp();
@@ -515,79 +722,83 @@ function onMouseMove(e) {
 }
 
 function onMouseDown(e) {
+    if (document.body.classList.contains('ragdoll-disabled')) return;
     if (e.button !== undefined && e.button !== 0) return;
+
+    if (e.target && typeof e.target.closest === 'function') {
+        if (e.target.closest('a, button, input, textarea, select, label, .settings-container, .ragdoll-control-panel, .logo-dropdown, .game-wrapper, .game-card')) {
+            return;
+        }
+    }
 
     mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
     mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
 
-    // Purge old historical cursor velocities perfectly so picking up items far away doesn't math-spike tracking
     window.mousePosHistory = [];
     mouseVelocity.x = 0;
     mouseVelocity.y = 0;
 
-    // Defensively sever absolutely all existing drag hooks so multi-touch can never bind 2 heavy bodies to 1 kinematic point simultaneously
-    if (window.mouseConstraintConnection) {
-        world.removeConstraint(window.mouseConstraintConnection);
-        window.mouseConstraintConnection = null;
+    if (mouseConstraintConnection) {
+        world.removeConstraint(mouseConstraintConnection);
+        mouseConstraintConnection = null;
     }
-    if (window.draggedGrenade) {
-        if (window.draggedGrenade.dragConstraint) world.removeConstraint(window.draggedGrenade.dragConstraint);
-        window.draggedGrenade.dragConstraint = null;
-        window.draggedGrenade.held = false;
-        window.draggedGrenade.body.wakeUp();
-        window.draggedGrenade = null;
+    if (draggedGrenade) {
+        if (draggedGrenade.dragConstraint) world.removeConstraint(draggedGrenade.dragConstraint);
+        draggedGrenade.dragConstraint = null;
+        draggedGrenade.held = false;
+        draggedGrenade.body.wakeUp();
+        draggedGrenade = null;
     }
 
     raycaster.setFromCamera(mouse, camera);
     const intersects = raycaster.intersectObjects(scene.children, true);
 
     let hitBody = null;
+    let hitPart = null;
     let hitPoint = null;
 
     for (let i = 0; i < intersects.length; i++) {
         const clickedMesh = intersects[i].object;
 
-        // â”€â”€ Check grenades first â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-        let grenadeHit = false;
+        // Check weapons first
+        let weaponHit = false;
         for (let g = 0; g < grenades.length; g++) {
-            const gren = grenades[g];
-            if (clickedMesh === gren.mesh) {
-                grenadeHit = true;
-                if (!gren.exploded) {
-                    draggedGrenade = gren;
-                    gren.held = true;
-                    gren.countingDown = false; // Defuse/Interrupt the floor-lock countdown if grabbed!
+            const wpn = grenades[g];
+            if (isMeshInsideGroup(clickedMesh, wpn.mesh)) {
+                weaponHit = true;
+                if (!wpn.exploded && wpn.type !== 'rocket') {
+                    draggedGrenade = wpn;
+                    wpn.held = true;
                     window.lastInteractionTime = Date.now();
-                    if (!gren.dragConstraint) {
+                    if (!wpn.dragConstraint) {
                         const hp = intersects[i].point;
                         mouseBody.position.set(hp.x, hp.y, 0);
-                        lastMousePos.x = hp.x; 
+                        lastMousePos.x = hp.x;
                         lastMousePos.y = hp.y;
                         mouseVelocity.x = 0;
                         mouseVelocity.y = 0;
-                        
-                        const localPivot = gren.body.pointToLocalFrame(new CANNON.Vec3(hp.x, hp.y, 0));
-                        gren.dragConstraint = new CANNON.PointToPointConstraint(
-                            mouseBody, new CANNON.Vec3(0, 0, 0), gren.body, localPivot
+
+                        const localPivot = wpn.body.pointToLocalFrame(new CANNON.Vec3(hp.x, hp.y, 0));
+                        wpn.dragConstraint = new CANNON.PointToPointConstraint(
+                            mouseBody, new CANNON.Vec3(0, 0, 0), wpn.body, localPivot, 260
                         );
-                        world.addConstraint(gren.dragConstraint);
+                        world.addConstraint(wpn.dragConstraint);
                     }
                 }
                 break;
             }
         }
-        if (grenadeHit) return;
+        if (weaponHit) return;
 
-        // â”€â”€ Check ragdoll parts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+        // Check Buddy parts
         for (let r = 0; r < ragdolls.length; r++) {
             const doll = ragdolls[r];
             const parts = Object.values(doll.parts);
             for (let pIdx = 0; pIdx < parts.length; pIdx++) {
                 const p = parts[pIdx];
-                if (clickedMesh === p.mesh || clickedMesh.parent === p.mesh ||
-                    (p.mesh.children && p.mesh.children.includes(clickedMesh))) {
+                if (isMeshInsideGroup(clickedMesh, p.mesh)) {
                     hitBody = p.body;
-                    if (p === doll.parts.head) hitBody = doll.parts.body.body;
+                    hitPart = p;
                     hitPoint = intersects[i].point;
                     break;
                 }
@@ -599,18 +810,27 @@ function onMouseDown(e) {
 
     if (hitBody) {
         window.lastInteractionTime = Date.now();
-        if (ragdolls.length > 0) ragdolls[0].isStable = false;
-        if (walls.includes(hitBody)) return;
-        mouseBody.position.copy(hitPoint);
+        window._grabMeta = {
+            part: hitPart,
+            startTime: Date.now(),
+            startX: hitPoint.x,
+            startY: hitPoint.y
+        };
+        if (ragdolls.length > 0 && ragdolls[0].physics) {
+            ragdolls[0].physics.isStable = false;
+            ragdolls[0].physics.standFactor = 0;
+            ragdolls[0].physics.standingTimer = null;
+            ragdolls[0].physics.tippedTimer = 0;
+        }
+        mouseBody.position.set(hitPoint.x, hitPoint.y, 0);
         lastMousePos.x = hitPoint.x;
         lastMousePos.y = hitPoint.y;
         mouseVelocity.x = 0;
         mouseVelocity.y = 0;
 
-        const cannonHitPoint = new CANNON.Vec3(hitPoint.x, hitPoint.y, hitPoint.z);
-        const localPivot = hitBody.pointToLocalFrame(cannonHitPoint);
+        const localPivot = hitBody.pointToLocalFrame(new CANNON.Vec3(hitPoint.x, hitPoint.y, 0));
         mouseConstraintConnection = new CANNON.PointToPointConstraint(
-            mouseBody, new CANNON.Vec3(0, 0, 0), hitBody, localPivot
+            mouseBody, new CANNON.Vec3(0, 0, 0), hitBody, localPivot, 320
         );
         world.addConstraint(mouseConstraintConnection);
         ragdolls.forEach(d => d.currentState = 'IDLE');
@@ -619,14 +839,29 @@ function onMouseDown(e) {
     }
 }
 
-
-
-
 function onMouseUp() {
-    // Release ragdoll
     if (mouseConstraintConnection) {
+        const releasedBody = mouseConstraintConnection.bodyB;
         world.removeConstraint(mouseConstraintConnection);
         mouseConstraintConnection = null;
+
+        const meta = window._grabMeta;
+        window._grabMeta = null;
+
+        // Quick tap/click without dragging acts like a punch/poke: jump Buddy + add scratches & blood!
+        if (meta && (Date.now() - meta.startTime < 230) && Math.hypot(mouseVelocity.x, mouseVelocity.y) < 3.5) {
+            if (window.hurtBuddy) {
+                window.hurtBuddy(meta.part, { x: meta.startX, y: meta.startY }, 0.85, { jump: true });
+            }
+        } else if (releasedBody) {
+            const maxFling = 28;
+            releasedBody.velocity.set(
+                Math.max(-maxFling, Math.min(maxFling, mouseVelocity.x * 0.85)),
+                Math.max(-maxFling, Math.min(maxFling, mouseVelocity.y * 0.85)),
+                0
+            );
+        }
+
         window.lastInteractionTime = Date.now();
         if (window.MoshkoSounds?.stopDragLoop) window.MoshkoSounds.stopDragLoop();
     }
@@ -636,10 +871,26 @@ function onMouseUp() {
             world.removeConstraint(draggedGrenade.dragConstraint);
             draggedGrenade.dragConstraint = null;
         }
-        
-        // Inject ultra-smoothed momentum calculation to replicate the elastic whip-throw of the multi-chain ragdoll 
-        draggedGrenade.body.velocity.set(mouseVelocity.x, mouseVelocity.y, 0);
-        
+
+        const maxThrow = 32;
+        let vx = Math.max(-maxThrow, Math.min(maxThrow, mouseVelocity.x));
+        let vy = Math.max(-maxThrow, Math.min(maxThrow, mouseVelocity.y));
+        const speed = Math.hypot(vx, vy);
+        if (speed < 2.5 && draggedGrenade._spawnedFromUI) {
+            if (draggedGrenade.type === 'anvil') {
+                // Drop heavy anvil straight down above Buddy!
+                const buddyX = ragdolls[0]?.parts?.body?.body?.position?.x ?? 0;
+                draggedGrenade.body.position.set(buddyX, tntBounds.top - 1.5, 0);
+                vx = 0;
+                vy = -6;
+            } else {
+                vx = 8 + (Math.random() - 0.5) * 4;
+                vy = 14 + Math.random() * 3;
+            }
+        }
+        draggedGrenade._spawnedFromUI = false;
+        draggedGrenade.body.velocity.set(vx, vy, 0);
+
         draggedGrenade.held = false;
         draggedGrenade.mesh.scale.setScalar(1.0);
         draggedGrenade.body.wakeUp();
@@ -654,6 +905,7 @@ function onWindowResize() {
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     createBoundaries();
+    updateBounds();
 }
 
 function animate(time) {
@@ -661,14 +913,19 @@ function animate(time) {
     const deltaTime = Math.min((time - lastTime) / 1000 || 1 / 60, 0.1);
     lastTime = time;
 
+    if (document.body.classList.contains('ragdoll-disabled')) {
+        return;
+    }
+
+    updateBounds();
+
     if (ragdolls.length === 0) {
         window.respawnRagdoll();
     } else {
         const body = ragdolls[0].parts.body.body;
-        
-        // Update drag sound loop if dragging
-        if (mouseConstraintConnection && window.MoshkoSounds && window.MoshkoSounds.updateDragLoop) {
-            const speed = Math.sqrt(body.velocity.x * body.velocity.x + body.velocity.y * body.velocity.y);
+
+        if (mouseConstraintConnection && window.MoshkoSounds?.updateDragLoop) {
+            const speed = Math.hypot(body.velocity.x, body.velocity.y);
             window.MoshkoSounds.updateDragLoop(speed);
         }
 
@@ -682,20 +939,6 @@ function animate(time) {
         }
     }
 
-    // Compute tntBounds from camera FOV each frame
-    {
-        const dist = camera.position.z;
-        const vFOV = THREE.MathUtils.degToRad(camera.fov);
-        const h = 2 * Math.tan(vFOV / 2) * dist * 0.95;
-        const w = h * camera.aspect;
-        tntBounds.bottom = -h / 2;
-        tntBounds.top    =  h / 2;
-        tntBounds.left   = -w / 2;
-        tntBounds.right  =  w / 2;
-    }
-
-    // Track physical cursor history over 5 frames (approx 80ms) for flawless throw momentum.
-    // Frame-by-frame deltaTime math fluctuates too wildly resulting in rocket-launches or dead-drops.
     if (!window.mousePosHistory) window.mousePosHistory = [];
     if (mouseBody && deltaTime > 0) {
         window.mousePosHistory.push({ x: mouseBody.position.x, y: mouseBody.position.y, t: time });
@@ -704,7 +947,7 @@ function animate(time) {
         const oldest = window.mousePosHistory[0];
         const newest = window.mousePosHistory[window.mousePosHistory.length - 1];
         const dt = (newest.t - oldest.t) / 1000;
-        
+
         if (dt > 0.01) {
             mouseVelocity.x = (newest.x - oldest.x) / dt;
             mouseVelocity.y = (newest.y - oldest.y) / dt;
@@ -717,16 +960,13 @@ function animate(time) {
     world.step(1 / 60, deltaTime, 10);
     ragdolls.forEach(doll => doll.update(time, deltaTime));
 
-    // Update explosions (Unified high-perf manager)
     if (window.updateExplosions) window.updateExplosions(deltaTime);
 
-    // Update grenades
     for (let i = grenades.length - 1; i >= 0; i--) {
         grenades[i].update(deltaTime);
         if (grenades[i].exploded) grenades.splice(i, 1);
     }
 
-    // Force absolute front (Throttled check to save CPU)
     if (renderer.domElement && document.body.lastElementChild !== renderer.domElement) {
         renderer.domElement.style.position = 'fixed';
         renderer.domElement.style.top = '0';
@@ -739,81 +979,191 @@ function animate(time) {
     renderer.render(scene, camera);
 }
 
-window.changeSkin = (username) => {
-    const finalUser = username || DEFAULT_USERNAME;
-    localStorage.setItem('ragdoll_username', finalUser); // Save for page navigation
-    if (ragdolls.length > 0) ragdolls[0].updateSkin(finalUser);
-    else window.respawnRagdoll();
-    
-    // Play magical skin change sound
-    if (window.MoshkoSounds && window.MoshkoSounds.playSkinChangeSound) {
-        window.MoshkoSounds.playSkinChangeSound();
+function addDamageDecal(doll, hitPart, worldPos, opts = {}) {
+    if (!hitPart || !hitPart.mesh || !hitPart.body) return;
+    if (!doll.damageMarks) doll.damageMarks = [];
+
+    // Allow up to 45 progressive scars/blood marks to accumulate over time
+    while (doll.damageMarks.length >= 45) {
+        const old = doll.damageMarks.shift();
+        if (old && old.parent) old.parent.remove(old);
     }
+
+    const ratio = opts.ratio ?? Math.min(1, (doll.damagePoints || 0) / 120);
+    const wp = worldPos || hitPart.body.position;
+    const localVec = hitPart.body.pointToLocalFrame(new CANNON.Vec3(wp.x, wp.y, 0));
+
+    const markGroup = new THREE.Group();
+    const isHead = hitPart === doll.parts.head;
+    const isBody = hitPart === doll.parts.body;
+    const zFace = isHead ? 0.415 : (isBody ? 0.305 : 0.165);
+    const maxOffset = isBody ? 0.34 : (isHead ? 0.28 : 0.20);
+    const clampedX = Math.max(-maxOffset, Math.min(maxOffset, localVec.x + (Math.random() - 0.5) * 0.12));
+    const clampedY = Math.max(-0.36, Math.min(0.36, localVec.y + (Math.random() - 0.5) * 0.12));
+    markGroup.position.set(clampedX, clampedY, zFace);
+
+    // Blood splatter / bruise backing grows larger as Buddy gets more hurt
+    const splatterRadius = (0.09 + Math.random() * 0.05) * (1 + ratio * 0.75);
+    const bruiseMat = new THREE.MeshBasicMaterial({
+        color: opts.shock ? 0x9333ea : (Math.random() < 0.6 + ratio * 0.3 ? 0x991b1b : 0x7f1d1d),
+        transparent: true,
+        opacity: 0.72 + ratio * 0.2
+    });
+    markGroup.add(new THREE.Mesh(new THREE.CircleGeometry(splatterRadius, 10), bruiseMat));
+
+    // Secondary blood drip streak downward on high damage
+    if (ratio > 0.25) {
+        const dripLen = 0.08 + ratio * 0.16;
+        const drip = new THREE.Mesh(
+            new THREE.BoxGeometry(0.028, dripLen, 0.01),
+            new THREE.MeshBasicMaterial({ color: opts.shock ? 0xa855f7 : 0xb91c1c, transparent: true, opacity: 0.85 })
+        );
+        drip.position.set((Math.random() - 0.5) * 0.05, -dripLen * 0.5, 0.004);
+        markGroup.add(drip);
+    }
+
+    // Claw / impact scratch slashes (2-4 slashes depending on injury level)
+    const slashMat = new THREE.MeshBasicMaterial({
+        color: opts.shock ? 0xc084fc : 0xdc2626
+    });
+    const slashAngle = (Math.random() - 0.5) * 1.5;
+    const slashCount = ratio > 0.5 ? 4 : 3;
+    const halfSpan = (slashCount - 1) / 2;
+    for (let s = -halfSpan; s <= halfSpan; s += 1) {
+        const slash = new THREE.Mesh(new THREE.BoxGeometry(0.18 + ratio * 0.09, 0.024, 0.012), slashMat);
+        slash.position.set(s * 0.02, s * 0.042, 0.008);
+        slash.rotation.z = slashAngle;
+        markGroup.add(slash);
+    }
+
+    // Fluffy plush cotton tuft poking out of severe tears
+    if (ratio > 0.4 && Math.random() < 0.45) {
+        const tuft = new THREE.Mesh(
+            new THREE.SphereGeometry(0.045 + ratio * 0.025, 8, 8),
+            new THREE.MeshBasicMaterial({ color: 0xf5ebd6 })
+        );
+        tuft.position.set((Math.random() - 0.5) * 0.06, (Math.random() - 0.5) * 0.06, 0.018);
+        markGroup.add(tuft);
+    }
+
+    hitPart.mesh.add(markGroup);
+    doll.damageMarks.push(markGroup);
+}
+
+window.hurtBuddy = (targetPart, worldPos, intensity = 1.0, options = {}) => {
+    if (ragdolls.length === 0) return;
+    const doll = ragdolls[0];
+    const body = doll.parts.body?.body;
+    if (!body) return;
+
+    const now = Date.now();
+    if (doll._lastHurtAt && now - doll._lastHurtAt < 110 && !options.force) return;
+    doll._lastHurtAt = now;
+
+    // Accumulate progressive damage over time
+    doll.damagePoints = (doll.damagePoints || 0) + (6 + intensity * 9);
+    const ratio = Math.min(1, doll.damagePoints / 120);
+    doll.updateDamageTint();
+
+    // 1. Hurt expression (longer X-eyes as damage climbs)
+    doll.hurtUntil = now + 650 + Math.round(ratio * 750);
+    if (doll.physics) {
+        doll.physics.isStable = false;
+        doll.physics.standFactor = 0;
+        doll.physics.standingTimer = null;
+        doll.physics.tippedTimer = 0;
+    }
+    window.lastInteractionTime = now;
+
+    // 2. Hit jump / flinch reaction
+    if (options.jump !== false) {
+        const jumpVy = Math.min(14, 5.5 + intensity * 4.5);
+        body.wakeUp();
+        body.velocity.y = Math.max(body.velocity.y, jumpVy);
+        body.velocity.x += (Math.random() - 0.5) * 6 * intensity;
+        body.angularVelocity.z += (Math.random() - 0.5) * 5 * intensity;
+        if (targetPart && targetPart.body && targetPart.body !== body) {
+            targetPart.body.wakeUp();
+            targetPart.body.velocity.y += jumpVy * 0.7;
+        }
+    }
+
+    // 3. Add primary wound mark + extra splatter marks as he gets more hurt
+    const hitPart = targetPart || doll.parts.body;
+    addDamageDecal(doll, hitPart, worldPos, { shock: options.shock, ratio });
+    if (ratio > 0.35) {
+        const extraCount = ratio > 0.75 ? 2 : 1;
+        const allParts = Object.values(doll.parts);
+        for (let e = 0; e < extraCount; e++) {
+            const extraPart = allParts[Math.floor(Math.random() * allParts.length)];
+            addDamageDecal(doll, extraPart, extraPart?.body?.position, { shock: options.shock, ratio });
+        }
+    }
+
+    // 4. Spawn escalating crimson blood droplets + plush tan cotton stuffing puffs
+    const sx = worldPos ? worldPos.x : body.position.x;
+    const sy = worldPos ? worldPos.y : body.position.y;
+    if (!window.globalExplosions) window.globalExplosions = [];
+
+    const count = Math.min(28, Math.round(7 + intensity * 7 + ratio * 12));
+    const expData = { life: 0, LIFE: 0.78, flash: null, core: null, shockwave: null, particles: [] };
+
+    for (let i = 0; i < count; i++) {
+        const isStuffing = i % (ratio > 0.5 ? 4 : 3) === 0;
+        const isStar = i % 6 === 0;
+        const color = isStuffing ? 0xf5ebd6 : (isStar ? 0xfbbf24 : (i % 2 === 0 ? 0xdc2626 : 0x991b1b));
+        const sz = (isStuffing ? 0.16 : 0.11) * (1 + ratio * 0.35);
+        const p = new THREE.Mesh(
+            new THREE.BoxGeometry(sz, sz, 0.10),
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
+        );
+        p.position.set(sx + (Math.random() - 0.5) * 0.35, sy + (Math.random() - 0.5) * 0.35, 0.25);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (3.5 + Math.random() * 8.5) * Math.max(0.75, intensity);
+        p.userData.vel = new THREE.Vector3(Math.cos(ang) * spd, 2.5 + Math.abs(Math.sin(ang)) * spd, 0);
+        p.userData.rot = new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+        scene.add(p);
+        expData.particles.push(p);
+    }
+    window.globalExplosions.push(expData);
+
+    if (window.MoshkoSounds?.playHitSound) window.MoshkoSounds.playHitSound();
 };
 
 window.respawnRagdoll = () => {
-    // Standard respawn: check storage first
-    let savedSkin = localStorage.getItem('ragdoll_username');
-    let inputUser = savedSkin || document.getElementById('skin-username')?.value || DEFAULT_USERNAME;
-
-    // Logic to calculate spawn
     const dist = camera.position.z;
     const vFOV = THREE.MathUtils.degToRad(camera.fov);
     const height = 2 * Math.tan(vFOV / 2) * dist;
     const width = height * camera.aspect;
-    const spawnX = (width / 2) * 0.5;
+    const spawnX = (width / 2) * 0.45;
 
-    // DESTROY EXISTING
     if (ragdolls.length > 0) {
         ragdolls.forEach(doll => {
-            // Remove Meshes
             Object.values(doll.parts).forEach(p => {
                 if (p.mesh) scene.remove(p.mesh);
                 if (p.body) world.removeBody(p.body);
             });
-            // Remove Constraints
             if (doll.constraints) {
                 doll.constraints.forEach(c => world.removeConstraint(c));
             }
-            // Remove Head if manually managed? 
-            // In my code head is just a part.
         });
         ragdolls = [];
     }
 
-    // Remove walls (reset UI positions might change?)
-    // Usually walls update themselves.
-
-    // CREATE NEW - DROP FROM TOP
-    new MinecraftRagdoll(inputUser, { x: spawnX, y: 10, z: 10 });
+    new BuddyRagdoll({ x: spawnX, y: 6, z: 0 });
 };
 
-// Explicit RESET Button Action
 window.resetRagdoll = () => {
-    // 1. Reset Input Field
-    const input = document.getElementById('skin-username');
-    if (input) input.value = "";
-    localStorage.removeItem('ragdoll_username'); // Clear saved skin
-
-    // 2. Force Skin Update to Default
-    if (ragdolls.length > 0) {
-        ragdolls[0].updateSkin(DEFAULT_USERNAME);
-    }
-
-    // 3. Respawn Position
+    sessionStorage.removeItem('ragdoll_state');
     window.respawnRagdoll();
-    
-    // Play digital respawn reset sound
-    if (window.MoshkoSounds && window.MoshkoSounds.playResetSound) {
+    if (window.MoshkoSounds?.playResetSound) {
         window.MoshkoSounds.playResetSound();
     }
 };
 
-// Also handle SPA page load
 window.addEventListener('page-load', () => {
-    isInitialized = true; // Ensure we don't re-init fully
+    isInitialized = true;
     updateWalls();
-    console.log('Walls updated for new page, ragdoll undisturbed.');
 });
 
 if (document.readyState === 'complete' || document.readyState === 'interactive') {

@@ -40,18 +40,21 @@ window.loadClicker = function (el, autoStart = true) {
     let isGameOver = false;
 
     function reset() {
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
         score = 0;
         timeLeft = 30;
         isGameOver = false;
         particles = [];
         updateScore();
+        const timeEl = document.getElementById('gt-time');
+        if (timeEl) timeEl.textContent = timeLeft;
         moveTarget();
         if (timerInterval) clearInterval(timerInterval);
         timerInterval = setInterval(() => {
             timeLeft--;
+            const tEl = document.getElementById('gt-time');
+            if (tEl) tEl.textContent = Math.max(0, timeLeft);
             if (timeLeft <= 0) endGame();
-            const timeEl = document.getElementById('gt-time');
-            if (timeEl) timeEl.textContent = timeLeft;
         }, 1000);
         if (gameLoop) clearInterval(gameLoop);
         gameLoop = setInterval(update, 1000 / 60);
@@ -82,12 +85,13 @@ window.loadClicker = function (el, autoStart = true) {
     }
 
     function update() {
-        particles.forEach((p, i) => {
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
             p.x += p.vx;
             p.y += p.vy;
             p.life -= 0.03;
             if (p.life <= 0) particles.splice(i, 1);
-        });
+        }
         draw();
     }
 
@@ -143,12 +147,12 @@ window.loadClicker = function (el, autoStart = true) {
         } else {
             ctx.fillStyle = 'rgba(0,0,0,0.85)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = '#ff00ea';
-            ctx.font = 'bold 40px Orbitron';
+            ctx.fillStyle = '#c084fc';
+            ctx.font = 'bold 40px Cinzel';
             ctx.textAlign = 'center';
             ctx.fillText('MISSION END', 180, 180);
-            ctx.fillStyle = '#fff';
-            ctx.font = '18px Orbitron';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '18px Cinzel';
             ctx.fillText(`DRAGONS HUNTED: ${score}`, 180, 230);
             ctx.fillText('RESTART TO CONTINUE', 180, 280);
         }
@@ -157,22 +161,26 @@ window.loadClicker = function (el, autoStart = true) {
     function endGame() {
         isGameOver = true;
         clearInterval(timerInterval);
+        if (gameLoop) { clearInterval(gameLoop); gameLoop = null; }
+        draw();
     }
 
-    canvas.onclick = (e) => {
+    canvas.addEventListener('pointerdown', (e) => {
         if (isGameOver) return;
         const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        const x = (e.clientX - rect.left) * scaleX;
+        const y = (e.clientY - rect.top) * scaleY;
 
         const dist = Math.hypot(x - target.x, y - target.y);
-        if (dist < target.radius + 10) {
+        if (dist < target.radius + 14) {
             score++;
             updateScore();
             createExplosion(target.x, target.y, target.color);
             moveTarget();
         }
-    };
+    });
 
     document.getElementById('restartClicker').onclick = reset;
     if (autoStart) {

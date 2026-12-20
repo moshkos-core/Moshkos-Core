@@ -30,7 +30,8 @@ window.loadRace = function (el, autoStart = true) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
-    let player, obstacles, score, gameLoop, speed;
+    const LANES = [72, 180, 288];
+    let player, playerLane, obstacles, score, gameLoop, speed;
     let gameOver = false;
 
     const drawCar = (x, y, color, isPlayer = false) => {
@@ -79,11 +80,15 @@ window.loadRace = function (el, autoStart = true) {
     };
 
     function reset() {
-        player = { x: 180, y: 400, w: 40, h: 60 };
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
+        playerLane = 1;
+        player = { x: LANES[playerLane], y: 400, w: 40, h: 60 };
         obstacles = [];
         score = 0;
         speed = 5;
         gameOver = false;
+        const sEl = document.getElementById('race-score');
+        if (sEl) sEl.textContent = '0';
         if (gameLoop) clearInterval(gameLoop);
         gameLoop = setInterval(update, 1000 / 60);
     }
@@ -92,19 +97,28 @@ window.loadRace = function (el, autoStart = true) {
         if (gameOver) return;
 
         score++;
-        if (score % 200 === 0) speed += 0.5;
+        if (score % 200 === 0 && speed < 11) speed += 0.5;
 
-        // Spawn Enemies
-        if (Math.random() < 0.02 + (score * 0.00001)) {
-            const lane = Math.floor(Math.random() * 3) * 110 + 60;
-            obstacles.push({
-                x: lane,
-                y: -100,
-                w: 40,
-                h: 60,
-                color: ['#ff00ea', '#00ff00', '#ffff00'][Math.floor(Math.random() * 3)],
-                speed: 4 + Math.random() * 3
-            });
+        // Smooth lane interpolation
+        const targetX = LANES[playerLane];
+        player.x += (targetX - player.x) * 0.32;
+
+        // Spawn Enemies fairly (never blocking all 3 lanes, and maintaining vertical clearance)
+        const highestY = obstacles.reduce((minY, o) => Math.min(minY, o.y), 999);
+        if (highestY > 140 && Math.random() < 0.045) {
+            const laneIndices = [0, 1, 2].sort(() => Math.random() - 0.5);
+            const count = Math.random() < 0.35 ? 2 : 1; // At most 2 lanes occupied in a row
+            const rowSpeed = 3.5 + Math.random() * 1.5;
+            for (let i = 0; i < count; i++) {
+                obstacles.push({
+                    x: LANES[laneIndices[i]],
+                    y: -90,
+                    w: 40,
+                    h: 60,
+                    color: ['#c084fc', '#00ff00', '#ffff00'][Math.floor(Math.random() * 3)],
+                    speed: rowSpeed
+                });
+            }
         }
 
         // Move Enemies
@@ -117,15 +131,17 @@ window.loadRace = function (el, autoStart = true) {
 
         // Collisions
         const crash = obstacles.some(o =>
-            player.x < o.x + o.w &&
-            player.x + player.w > o.x &&
-            player.y < o.y + o.h &&
-            player.y + player.h > o.y
+            player.x + 4 < o.x + o.w &&
+            player.x + player.w - 4 > o.x &&
+            player.y + 4 < o.y + o.h &&
+            player.y + player.h - 4 > o.y
         );
 
         if (crash) {
             gameOver = true;
-            setTimeout(draw, 10);
+            clearInterval(gameLoop);
+            gameLoop = null;
+            draw();
             return;
         }
 
@@ -168,31 +184,47 @@ window.loadRace = function (el, autoStart = true) {
         if (gameOver) {
             ctx.fillStyle = 'rgba(0,0,0,0.8)';
             ctx.fillRect(0, 0, 400, 500);
-            ctx.fillStyle = '#ff00ea';
-            ctx.font = 'bold 40px Orbitron';
+            ctx.fillStyle = '#c084fc';
+            ctx.font = 'bold 40px Cinzel';
             ctx.textAlign = 'center';
             ctx.fillText('CRASHED!', 200, 240);
-            ctx.fillStyle = '#fff';
-            ctx.font = '16px Orbitron';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '16px Cinzel';
             ctx.fillText('PRESS RESTART TO RE-ENLIST', 200, 290);
         }
     }
 
     const onKey = (e) => {
-        if (gameOver) return;
-        if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        if (gameOver || e.repeat) return;
+        const key = e.key.toLowerCase();
+        if (key === 'arrowleft' || key === 'a') {
             e.preventDefault();
-            if (e.key === 'ArrowLeft') player.x = Math.max(50, player.x - 110);
-            if (e.key === 'ArrowRight') player.x = Math.min(310, player.x + 110);
+            playerLane = Math.max(0, playerLane - 1);
+        } else if (key === 'arrowright' || key === 'd') {
+            e.preventDefault();
+            playerLane = Math.min(2, playerLane + 1);
+        }
+    };
+
+    const onPointerDown = (e) => {
+        if (gameOver) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        if (x < rect.width / 2) {
+            playerLane = Math.max(0, playerLane - 1);
+        } else {
+            playerLane = Math.min(2, playerLane + 1);
         }
     };
 
     window.addEventListener('keydown', onKey);
+    canvas.addEventListener('pointerdown', onPointerDown);
     document.getElementById('restartRace').onclick = reset;
 
     window._activeGameCleanup = () => {
         if (gameLoop) clearInterval(gameLoop);
         window.removeEventListener('keydown', onKey);
+        canvas.removeEventListener('pointerdown', onPointerDown);
     };
 
     if (autoStart) {

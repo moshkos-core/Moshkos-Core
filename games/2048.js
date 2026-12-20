@@ -18,8 +18,8 @@ window.load2048 = function (el, autoStart = true) {
             </div>
             <div id="grid-2048-container" style="position: relative; overflow: hidden; border-radius: 12px; border: 1px solid rgba(139, 92, 246, 0.25); padding: 10px; background: #02010a; box-shadow: inset 0 0 20px rgba(139, 92, 246, 0.15);">
                 <div id="grid-2048" style="display: block; position: relative; width: 300px; height: 300px; margin: auto; box-sizing: border-box;"></div>
-                <div id="game-over-2048" style="display: none; position: absolute; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.9); z-index: 100; flex-direction: column; align-items: center; justify-content: center; font-family: 'Orbitron'; border-radius: 12px;">
-                    <h2 style="color: #EC4899; font-size: 28px; margin-bottom: 10px;">GRID LOCKED</h2>
+                <div id="game-over-2048" style="display: none; position: absolute; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.9); z-index: 100; flex-direction: column; align-items: center; justify-content: center; font-family: 'Cinzel', serif; border-radius: 12px;">
+                    <h2 style="color: #c084fc; font-size: 28px; margin-bottom: 10px;">GRID LOCKED</h2>
                     <p style="color: #fff; font-size: 18px; margin-bottom: 20px;">FINAL SCORE: <span id="final-score-2048">0</span></p>
                     <p style="color: #a78bfa; font-size: 12px; letter-spacing: 0.1em;">RESTART TO CONTINUE</p>
                 </div>
@@ -37,17 +37,18 @@ window.load2048 = function (el, autoStart = true) {
     let board = [], score = 0, nextId = 1;
     let tileElements = new Map();
     let isGameOver = false;
+    let hasShownWin = false;
 
     function getTileColor(val) {
         const colors = {
             2: '#00ffff',     // Cyan
-            4: '#ff00ea',     // Pink
+            4: '#c084fc',     // Violet
             8: '#ffff00',     // Yellow
             16: '#00ff00',    // Green
             32: '#ff3300',    // Red-orange
             64: '#8B5CF6',    // Purple
             128: '#3B82F6',   // Blue
-            256: '#EC4899',   // Rosy
+            256: '#a855f7',   // Royal Violet
             512: '#10B981',   // Emerald
             1024: '#F59E0B',  // Amber
             2048: '#FFFFFF'   // White Gold
@@ -56,9 +57,11 @@ window.load2048 = function (el, autoStart = true) {
     }
 
     function initBoard() {
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
         board = Array(4).fill().map(() => Array(4).fill(null));
         score = 0;
         isGameOver = false;
+        hasShownWin = false;
         gameOverEl.style.display = 'none';
         tileElements.forEach(el => el.remove());
         tileElements.clear();
@@ -98,7 +101,7 @@ window.load2048 = function (el, autoStart = true) {
                             justify-content: center;
                             font-size: 24px;
                             font-weight: bold;
-                            font-family: 'Orbitron';
+                            font-family: 'Cinzel', serif;
                             border-radius: 8px;
                             transition: all 0.1s ease-in-out;
                             z-index: 10;
@@ -118,10 +121,14 @@ window.load2048 = function (el, autoStart = true) {
                     el.style.boxShadow = `inset 0 0 12px ${color}, 0 0 12px ${color}44`;
                     el.textContent = tile.val;
 
-                    if (el.dataset.val != tile.val) {
+                    if (el.dataset.val && el.dataset.val != tile.val) {
                         el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }], { duration: 150 });
                     }
                     el.dataset.val = tile.val;
+                    if (tile.val >= 2048 && !hasShownWin) {
+                        hasShownWin = true;
+                        if (window.showToast) window.showToast('Golden Dragon 2048 reached! Keep going!', 'success', 3500);
+                    }
                 }
             });
         });
@@ -204,10 +211,40 @@ window.load2048 = function (el, autoStart = true) {
         }
     };
 
+    const gridContainer = document.getElementById('grid-2048-container');
+    let touchStartX = 0, touchStartY = 0;
+    const onTouchStart = (e) => {
+        if (e.touches && e.touches.length > 0) {
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }
+    };
+    const onTouchEnd = (e) => {
+        if (!e.changedTouches || e.changedTouches.length === 0) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 25) return;
+        if (Math.abs(dx) > Math.abs(dy)) {
+            move(dx > 0 ? 2 : 0);
+        } else {
+            move(dy > 0 ? 3 : 1);
+        }
+    };
+    if (gridContainer) {
+        gridContainer.addEventListener('touchstart', onTouchStart, { passive: true });
+        gridContainer.addEventListener('touchend', onTouchEnd, { passive: true });
+    }
+
     window.addEventListener('keydown', game2048KeyHandler);
     document.getElementById('restart2048').onclick = initBoard;
 
-    window._activeGameCleanup = () => window.removeEventListener('keydown', game2048KeyHandler);
+    window._activeGameCleanup = () => {
+        window.removeEventListener('keydown', game2048KeyHandler);
+        if (gridContainer) {
+            gridContainer.removeEventListener('touchstart', onTouchStart);
+            gridContainer.removeEventListener('touchend', onTouchEnd);
+        }
+    };
     if (autoStart) {
         if (typeof window.showGameCountdown === 'function') {
             window.showGameCountdown(el, initBoard);

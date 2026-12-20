@@ -34,7 +34,7 @@ window.loadBreath = function (el, autoStart = true) {
     // Game State
     let aliens = [], fireballs = [], bombs = [], particles = [];
     let player = { x: 250, y: 460, w: 40, h: 40, dead: false, dx: 0 };
-    let score = 0, wave = 1, gameLoop = null;
+    let score = 0, wave = 1, gameLoop = null, gameOverTimeout = null, isRunning = false;
     let keys = {};
     let alienDirection = 1;
     let alienSpeed = 0.5;
@@ -43,9 +43,11 @@ window.loadBreath = function (el, autoStart = true) {
     let screenShake = 0;
 
     function reset() {
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
+        if (gameOverTimeout) { clearTimeout(gameOverTimeout); gameOverTimeout = null; }
         aliens = []; fireballs = []; bombs = []; particles = [];
         player = { x: 250, y: 460, w: 40, h: 40, dead: false, dx: 0 };
-        score = 0; wave = 1; screenShake = 0;
+        score = 0; wave = 1; screenShake = 0; isRunning = true;
         alienDirection = 1;
         alienSpeed = 0.5 + (wave * 0.2);
 
@@ -145,7 +147,10 @@ window.loadBreath = function (el, autoStart = true) {
         // Win Condition: Wave Clear
         if (aliveCount === 0) {
             wave++;
-            alienSpeed = 0.5 + (wave * 0.2);
+            fireballs = [];
+            bombs = [];
+            alienDirection = 1;
+            alienSpeed = Math.min(2.6, 0.5 + (wave * 0.2));
             spawnAliens();
             updateUI();
         }
@@ -169,18 +174,19 @@ window.loadBreath = function (el, autoStart = true) {
         });
         particles = particles.filter(p => p.life > 0);
 
-        // Collisions: Fireball -> Alien
+        // Collisions: Fireball -> Alien (includes horizontal wiggle)
+        const timeNow = Date.now();
         fireballs.forEach((f) => {
             if (f.hit) return;
             aliens.forEach(a => {
                 if (!a.alive || f.hit) return;
-                // Rectangle collision is more intuitive for invaders
-                if (f.x > a.x - 15 && f.x < a.x + 15 && f.y > a.y - 10 && f.y < a.y + 10) {
+                const ax = a.x + Math.sin(timeNow / 200 + a.offset) * 5;
+                if (f.x + 2 > ax - 15 && f.x - 2 < ax + 15 && f.y < a.y + 12 && f.y + f.h > a.y - 12) {
                     a.alive = false;
                     f.hit = true;
                     score += 100;
                     updateUI();
-                    createExplosion(a.x, a.y, a.color);
+                    createExplosion(ax, a.y, a.color);
                     screenShake = 5;
                 }
             });
@@ -199,13 +205,18 @@ window.loadBreath = function (el, autoStart = true) {
     }
 
     function triggerGameOver(msg) {
+        if (player.dead) return;
         player.dead = true;
+        isRunning = false;
         screenShake = 20;
         createExplosion(player.x, player.y, '#f00');
-        setTimeout(() => {
+        draw();
+        gameOverTimeout = setTimeout(() => {
+            gameOverTimeout = null;
             clearInterval(gameLoop);
+            gameLoop = null;
             drawFinal(msg);
-        }, 1000);
+        }, 650);
     }
 
     function draw() {
@@ -291,17 +302,17 @@ window.loadBreath = function (el, autoStart = true) {
         ctx.fillStyle = 'rgba(0,0,0,0.8)';
         ctx.fillRect(0, 0, 500, 500);
 
-        ctx.fillStyle = '#ff00ea';
-        ctx.font = 'bold 45px Orbitron';
+        ctx.fillStyle = '#c084fc';
+        ctx.font = 'bold 45px Cinzel';
         ctx.textAlign = 'center';
         ctx.fillText('MISSION FAILED', 250, 220);
 
-        ctx.fillStyle = '#00ff00';
-        ctx.font = '24px Orbitron';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '24px Cinzel';
         ctx.fillText(msg, 250, 260);
 
         ctx.fillStyle = '#fff';
-        ctx.font = '18px Orbitron';
+        ctx.font = '18px Cinzel';
         ctx.fillText(`FINAL SCORE: ${score}`, 250, 310);
         ctx.fillText('PRESS BUTTON TO RESTART', 250, 360);
     }
@@ -316,12 +327,23 @@ window.loadBreath = function (el, autoStart = true) {
     };
 
     const onMouse = (e) => {
+        if (!isRunning || player.dead) return;
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / rect.width;
-        player.x = (e.clientX - rect.left) * scaleX;
+        const nx = (e.clientX - rect.left) * scaleX;
+        player.x = Math.max(20, Math.min(480, nx));
+    };
+
+    const onTouchMove = (e) => {
+        if (!isRunning || player.dead || !e.touches || !e.touches.length) return;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const nx = (e.touches[0].clientX - rect.left) * scaleX;
+        player.x = Math.max(20, Math.min(480, nx));
     };
 
     const onClick = (e) => {
+        if (!isRunning || player.dead) return;
         e.preventDefault();
         fire();
     };
@@ -329,6 +351,7 @@ window.loadBreath = function (el, autoStart = true) {
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKey);
     canvas.addEventListener('mousemove', onMouse);
+    canvas.addEventListener('touchmove', onTouchMove, { passive: true });
     canvas.addEventListener('mousedown', onClick);
 
     document.getElementById('restartBreath').onclick = reset;
@@ -336,9 +359,11 @@ window.loadBreath = function (el, autoStart = true) {
     // Cleanup
     window._activeGameCleanup = () => {
         if (gameLoop) clearInterval(gameLoop);
+        if (gameOverTimeout) clearTimeout(gameOverTimeout);
         window.removeEventListener('keydown', onKey);
         window.removeEventListener('keyup', onKey);
         canvas.removeEventListener('mousemove', onMouse);
+        canvas.removeEventListener('touchmove', onTouchMove);
         canvas.removeEventListener('mousedown', onClick);
     };
 

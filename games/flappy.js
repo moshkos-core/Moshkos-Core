@@ -31,11 +31,12 @@ window.loadFlappy = function (el, autoStart = true) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
 
-    let bird, pipes, score, bestScore = 0, gameLoop, isGameOver;
+    let bird, pipes, score, bestScore = Number(localStorage.getItem('moshko_flappy_best')) || 0, gameLoop, isGameOver;
 
     function reset() {
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
         bird = { x: 80, y: 250, vy: 0, w: 34, h: 24, rot: 0 };
-        pipes = [{ x: 400, y: 150, gap: 160 }];
+        pipes = [{ x: 400, y: 220, gap: 160 }];
         score = 0;
         isGameOver = false;
         updateUI();
@@ -71,22 +72,27 @@ window.loadFlappy = function (el, autoStart = true) {
             if (p.x + 50 < bird.x && !p.scored) {
                 p.scored = true;
                 score++;
-                if (score > bestScore) bestScore = score;
+                if (score > bestScore) {
+                    bestScore = score;
+                    localStorage.setItem('moshko_flappy_best', String(bestScore));
+                }
                 updateUI();
             }
         });
 
         // Collisions
         const hitPipe = pipes.some(p => {
-            const inPipeX = bird.x + 15 > p.x && bird.x - 15 < p.x + 50;
-            const hitTop = bird.y - 12 < p.y - p.gap / 2;
-            const hitBottom = bird.y + 12 > p.y + p.gap / 2;
+            const inPipeX = bird.x + 14 > p.x && bird.x - 14 < p.x + 50;
+            const hitTop = bird.y - 11 < p.y - p.gap / 2;
+            const hitBottom = bird.y + 11 > p.y + p.gap / 2;
             return inPipeX && (hitTop || hitBottom);
         });
 
-        if (bird.y < 0 || bird.y > 500 || hitPipe) {
+        if (bird.y - 12 < 0 || bird.y + 12 > 500 || hitPipe) {
             isGameOver = true;
-            setTimeout(draw, 10);
+            clearInterval(gameLoop);
+            gameLoop = null;
+            draw();
             return;
         }
 
@@ -160,34 +166,41 @@ window.loadFlappy = function (el, autoStart = true) {
         if (isGameOver) {
             ctx.fillStyle = 'rgba(0,0,0,0.85)';
             ctx.fillRect(0, 0, 400, 500);
-            ctx.fillStyle = '#ff00ea';
-            ctx.font = 'bold 40px Orbitron';
+            ctx.fillStyle = '#c084fc';
+            ctx.font = 'bold 40px Cinzel';
             ctx.textAlign = 'center';
             ctx.fillText('CRASHED!', 200, 220);
-            ctx.fillStyle = '#fff';
-            ctx.font = '18px Orbitron';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '18px Cinzel';
             ctx.fillText(`FINAL SCORE: ${score}`, 200, 270);
             ctx.fillText('PRESS RESTART TO FLAP AGAIN', 200, 320);
         }
     }
 
     const flap = () => {
-        if (!isGameOver) bird.vy = -7.5;
+        if (!isGameOver && bird) bird.vy = -7.5;
     };
 
     const handleKey = (e) => {
-        if (e.key === ' ' || e.key === 'ArrowUp') {
+        if (e.repeat) return;
+        if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
             e.preventDefault();
             flap();
         }
     };
 
-    canvas.onclick = flap;
+    const onPointerDown = (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        flap();
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', handleKey);
     document.getElementById('restartFlappy').onclick = reset;
 
     window._activeGameCleanup = () => {
         if (gameLoop) clearInterval(gameLoop);
+        canvas.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('keydown', handleKey);
     };
 

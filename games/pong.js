@@ -35,9 +35,11 @@ window.loadPong = function (el, autoStart = true) {
     let isGameOver = false;
 
     function reset() {
-        ball = { x: 200, y: 150, vx: 5, vy: 5, w: 12, h: 12 };
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
+        ball = { x: 200, y: 150, vx: (Math.random() > 0.5 ? 1 : -1) * 4.2, vy: 4.5, w: 12, h: 12 };
         paddle = { x: 150, y: 460, w: 100, h: 15 };
         score = 0;
+        particles = [];
         isGameOver = false;
         keys = { left: false, right: false };
         updateScore();
@@ -59,36 +61,57 @@ window.loadPong = function (el, autoStart = true) {
         ball.x += ball.vx;
         ball.y += ball.vy;
 
-        if (ball.x < 10 || ball.x > canvas.width - 10) {
-            ball.vx *= -1;
-            createExplosion(ball.x, ball.y, '#ff00ea');
+        if (ball.x <= 0) {
+            ball.x = 0;
+            ball.vx = Math.abs(ball.vx);
+            createExplosion(ball.x + ball.w / 2, ball.y + ball.h / 2, '#c084fc');
+        } else if (ball.x + ball.w >= canvas.width) {
+            ball.x = canvas.width - ball.w;
+            ball.vx = -Math.abs(ball.vx);
+            createExplosion(ball.x + ball.w / 2, ball.y + ball.h / 2, '#c084fc');
         }
-        if (ball.y < 10) {
-            ball.vy *= -1;
-            createExplosion(ball.x, ball.y, '#ff00ea');
+        if (ball.y <= 0) {
+            ball.y = 0;
+            ball.vy = Math.abs(ball.vy);
+            createExplosion(ball.x + ball.w / 2, ball.y + ball.h / 2, '#c084fc');
         }
 
-        if (ball.y + ball.h > paddle.y && ball.y < paddle.y + paddle.h &&
-            ball.x + ball.w > paddle.x && ball.x < paddle.x + paddle.w) {
-            ball.vy = -Math.abs(ball.vy) * 1.05;
-            ball.vx += (Math.random() - 0.5) * 4;
+        // Paddle collision with anti-tunneling position push & angle control
+        if (ball.vy > 0 &&
+            ball.y + ball.h >= paddle.y &&
+            ball.y <= paddle.y + paddle.h &&
+            ball.x + ball.w >= paddle.x &&
+            ball.x <= paddle.x + paddle.w) {
+            ball.y = paddle.y - ball.h;
+            const ballCenter = ball.x + ball.w / 2;
+            const paddleCenter = paddle.x + paddle.w / 2;
+            const hitOffset = Math.max(-1, Math.min(1, (ballCenter - paddleCenter) / (paddle.w / 2)));
+
+            const currentSpeed = Math.min(11.5, Math.hypot(ball.vx, ball.vy) * 1.04);
+            const bounceAngle = hitOffset * (Math.PI / 3); // up to 60 deg
+            ball.vx = Math.sin(bounceAngle) * currentSpeed;
+            ball.vy = -Math.cos(bounceAngle) * currentSpeed;
+
             score++;
             updateScore();
-            createExplosion(ball.x, ball.y, '#00ffff');
+            createExplosion(ballCenter, paddle.y, '#00ffff');
         }
 
         if (ball.y > canvas.height) {
             isGameOver = true;
-            setTimeout(draw, 10);
+            clearInterval(gameLoop);
+            gameLoop = null;
+            draw();
             return;
         }
 
-        particles.forEach((p, i) => {
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
             p.x += p.vx;
             p.y += p.vy;
-            p.life -= 0.02;
+            p.life -= 0.025;
             if (p.life <= 0) particles.splice(i, 1);
-        });
+        }
 
         draw();
     }
@@ -175,12 +198,12 @@ window.loadPong = function (el, autoStart = true) {
         if (isGameOver) {
             ctx.fillStyle = 'rgba(0,0,0,0.85)';
             ctx.fillRect(0, 0, 400, 500);
-            ctx.fillStyle = '#ff00ea';
-            ctx.font = 'bold 45px Orbitron';
+            ctx.fillStyle = '#c084fc';
+            ctx.font = 'bold 45px Cinzel';
             ctx.textAlign = 'center';
             ctx.fillText('MISSION FAILED', 200, 220);
-            ctx.fillStyle = '#fff';
-            ctx.font = '18px Orbitron';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '18px Cinzel';
             ctx.fillText(`SCORE: ${score}`, 200, 270);
             ctx.fillText('RESTART TO CONTINUE', 200, 320);
         }
@@ -194,14 +217,31 @@ window.loadPong = function (el, autoStart = true) {
         if (['arrowleft', 'arrowright', 'a', 'd'].includes(key)) e.preventDefault();
     };
 
+    const movePaddleTo = (clientX) => {
+        if (!paddle || isGameOver) return;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const x = (clientX - rect.left) * scaleX - paddle.w / 2;
+        paddle.x = Math.max(0, Math.min(canvas.width - paddle.w, x));
+    };
+
+    const onMouseMove = (e) => movePaddleTo(e.clientX);
+    const onTouchMove = (e) => {
+        if (e.touches && e.touches.length > 0) movePaddleTo(e.touches[0].clientX);
+    };
+
     window.addEventListener('keydown', keyHandler);
     window.addEventListener('keyup', keyHandler);
+    canvas.addEventListener('mousemove', onMouseMove);
+    canvas.addEventListener('touchmove', onTouchMove, { passive: true });
     document.getElementById('restartPong').onclick = reset;
 
     window._activeGameCleanup = () => {
         if (gameLoop) clearInterval(gameLoop);
         window.removeEventListener('keydown', keyHandler);
         window.removeEventListener('keyup', keyHandler);
+        canvas.removeEventListener('mousemove', onMouseMove);
+        canvas.removeEventListener('touchmove', onTouchMove);
     };
 
     if (autoStart) {

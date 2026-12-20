@@ -47,8 +47,9 @@ window.MoshkoLang = {
             'home.btn.minecraft': 'Explore Minecraft',
             'home.btn.games': 'Play Games',
             'home.about.title': 'About Me',
-            'home.about.p1': 'Cooking and chilling at the beach are my favorite ways to relax and recharge. These hobbies grant me the personal space where I can focus on myself and bridge tranquility with creativity.',
-            'home.about.p2': 'I have been playing Minecraft for 12 years, I specialize in building and managing professional Discord servers, including design and customization. I combine creativity and management to bring value to the communities I am a part of.',
+            'home.about.p1': "I’m a creative person who enjoys aesthetics, design, and paying attention to the little details. I love expressing myself through creativity, editing, and art, and I enjoy turning ideas into reality. I always strive for high-quality results and like making sure everything is just the way I imagined it.",
+            'home.about.p2': "In my free time, I love spending time at the beach, enjoying the sun and the sea, cooking and trying out new recipes, and going to the gym to stay active and work on myself. I also enjoy discovering new things, learning new skills, and exploring different interests.",
+            'home.about.p3': "I would describe myself as someone with a strong sense of creativity and style, who values organization, self-improvement, and attention to detail. I enjoy challenging myself, putting effort into the things I love, and always finding new ways to grow and become a better version of myself.",
             'home.stat.age': 'Age',
             'home.stat.region': 'Region',
             'home.stat.region.value': 'Israel',
@@ -134,11 +135,9 @@ window.MoshkoLang = {
             // ── Footer ───────────────────────────────────────────────
             'footer.credit': "🍔 Created By Shahar.M 🍺",
 
-            // ── Skin panel ───────────────────────────────────────────
-            'skin.placeholder': 'Username',
-            'skin.btn.change': 'Change Skin',
+            // ── Ragdoll panel ────────────────────────────────────────
             'skin.btn.reset': 'Reset',
-            'skin.btn.grenade': 'Drag & Throw Grenade (G)',
+            'skin.btn.grenade': 'Drag & Throw Bomb (G)',
 
             // ── Bar page ─────────────────────────────────────────────
             'bar.title': "🍸 Moshko's Bar",
@@ -200,8 +199,9 @@ window.MoshkoLang = {
             'home.btn.minecraft': 'גלה את המיינקראפט',
             'home.btn.games': 'שחק משחקים',
             'home.about.title': 'קצת עליי',
-            'home.about.p1': 'בישול ושהייה בים הם הדרכים האהובות עליי להירגע ולהטעין מצברים. התחביבים האלו מעניקים לי את המרחב האישי שבו אני יכול להתמקד בעצמי ולחבר בין שלווה ליצירתיות.',
-            'home.about.p2': 'אני משחק במיינקראפט כבר 12 שנים, אני מתמחה בבנייה וניהול שרתי דיסקורד מקצועיים, כולל עיצוב והתאמה אישית. אני משלב יצירתיות וניהול כדי להביא ערך לקהילות שאני חלק מהן.',
+            'home.about.p1': 'אני אדם יצירתי, שאוהב אסתטיקה, עיצוב וירידה לפרטים הקטנים. אני אוהב להביע את עצמי דרך יצירה, עיצוב ועריכה, ותמיד נהנה להפוך רעיונות למציאות. חשוב לי שהדברים שאני עושה יהיו מדויקים, מושקעים ובאיכות גבוהה, ואני לא מתפשר עד שאני מרוצה מהתוצאה.',
+            'home.about.p2': 'בזמן הפנוי שלי אני אוהב לבלות בים, ליהנות מהשמש ומהאווירה, לבשל ולהתנסות במתכונים חדשים, וגם ללכת למכון הכושר ולשמור על אורח חיים פעיל. אני אוהב ללמוד דברים חדשים, להתנסות בחוויות שונות ולפתח את התחביבים שלי.',
+            'home.about.p3': 'אני מחשיב את עצמי כאדם עם חוש אסתטי מפותח, שאוהב יצירתיות, סדר וארגון. אני שם לב לפרטים הקטנים, אוהב להשקיע בדברים שחשובים לי ותמיד שואף להשתפר, להתקדם ולהוציא מעצמי את המיטב.',
             'home.stat.age': 'גיל',
             'home.stat.region': 'אזור',
             'home.stat.region.value': 'ישראל',
@@ -290,11 +290,9 @@ window.MoshkoLang = {
             // ── Footer ───────────────────────────────────────────────
             'footer.credit': "🍔 נוצר על ידי שחר.מ 🍺",
 
-            // ── Skin panel ───────────────────────────────────────────
-            'skin.placeholder': 'שם משתמש',
-            'skin.btn.change': 'שינוי סקין',
+            // ── Ragdoll panel ────────────────────────────────────────
             'skin.btn.reset': 'איפוס',
-            'skin.btn.grenade': '(G) גרור וזרוק רימון',
+            'skin.btn.grenade': '(G) גרור וזרוק פצצה',
 
             // ── Bar page ─────────────────────────────────────────────
             'bar.title': '🍸 הבר של מושקו',

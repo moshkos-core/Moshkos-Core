@@ -35,6 +35,7 @@ window.loadStack = function (el, autoStart = true) {
     const colors = ['#00ffff', '#ff00ea', '#00ff00', '#ffff00', '#ff3300', '#8B5CF6'];
 
     function reset() {
+        if (window.cancelGameCountdown) window.cancelGameCountdown();
         score = 0;
         isGameOver = false;
         blocks = [{ x: 100, y: 470, w: 200, color: colors[0] }];
@@ -115,12 +116,12 @@ window.loadStack = function (el, autoStart = true) {
         if (isGameOver) {
             ctx.fillStyle = 'rgba(0,0,0,0.85)';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = '#ff00ea';
-            ctx.font = 'bold 45px Orbitron';
+            ctx.fillStyle = '#c084fc';
+            ctx.font = 'bold 45px Cinzel';
             ctx.textAlign = 'center';
             ctx.fillText('MISSION FAILED', 200, 220);
-            ctx.fillStyle = '#fff';
-            ctx.font = '18px Orbitron';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.font = '18px Cinzel';
             ctx.fillText(`HEIGHT REACHED: ${score}`, 200, 270);
             ctx.fillText('RESTART TO CONTINUE', 200, 320);
         }
@@ -130,30 +131,40 @@ window.loadStack = function (el, autoStart = true) {
         if (isGameOver) return;
 
         const last = blocks[blocks.length - 1];
+        // Snap within 4px tolerance for crisp perfect-drop feel
+        if (Math.abs(current.x - last.x) <= 4) {
+            current.x = last.x;
+        }
+
         const left = Math.max(current.x, last.x);
         const right = Math.min(current.x + current.w, last.x + last.w);
         const overlap = right - left;
 
-        if (overlap > 10) {
+        if (overlap > 6) {
             blocks.push({ x: left, y: current.y, w: overlap, color: current.color });
             score++;
             updateUI();
 
             if (current.y < 200) {
                 blocks.forEach(b => b.y += 30);
+                blocks = blocks.filter(b => b.y < 560);
             }
 
             const nextY = blocks[blocks.length - 1].y - 30;
+            const spawnLeft = Math.random() > 0.5;
+            const nextSpeed = Math.min(8.5, 3 + score * 0.16);
             current = {
-                x: Math.random() > 0.5 ? 0 : canvas.width - overlap,
+                x: spawnLeft ? 0 : canvas.width - overlap,
                 y: nextY,
                 w: overlap,
                 color: colors[score % colors.length]
             };
-            dir = (3 + (score * 0.2)) * (Math.random() > 0.5 ? 1 : -1);
+            dir = spawnLeft ? nextSpeed : -nextSpeed;
         } else {
             isGameOver = true;
-            setTimeout(draw, 10);
+            clearInterval(gameLoop);
+            gameLoop = null;
+            draw();
         }
     };
 

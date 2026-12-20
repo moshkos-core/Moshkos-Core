@@ -50,6 +50,11 @@ function getToastIcon(type) {
 // Utility Functions
 // ========================================
 window.closeGame = function () {
+    // Cancel any running countdown
+    if (window.cancelGameCountdown) {
+        window.cancelGameCountdown();
+    }
+
     // Cleanup event listeners
     if (window._activeGameCleanup) {
         window._activeGameCleanup();
@@ -400,6 +405,11 @@ window.loadGame = function (id, autoStart = true) {
     const area = document.getElementById('gameArea');
     if (!area) return;
 
+    // Cancel any active countdown before switching/closing
+    if (window.cancelGameCountdown) {
+        window.cancelGameCountdown();
+    }
+
     // Cleanup previous game's event listeners
     if (window._activeGameCleanup) {
         window._activeGameCleanup();
@@ -469,7 +479,22 @@ window.loadGame = function (id, autoStart = true) {
  * GAME COUNTDOWN SYSTEM
  * Shows a 3-2-1 countdown overlay before starting a game
  */
+window.cancelGameCountdown = function () {
+    if (window._activeCountdownInterval) {
+        clearInterval(window._activeCountdownInterval);
+        window._activeCountdownInterval = null;
+    }
+    if (window._activeCountdownTimeout) {
+        clearTimeout(window._activeCountdownTimeout);
+        window._activeCountdownTimeout = null;
+    }
+    const existing = document.getElementById('game-countdown-overlay');
+    if (existing) existing.remove();
+};
+
 window.showGameCountdown = function (containerEl, onComplete) {
+    window.cancelGameCountdown();
+
     // Create countdown overlay
     const overlay = document.createElement('div');
     overlay.id = 'game-countdown-overlay';
@@ -479,33 +504,33 @@ window.showGameCountdown = function (containerEl, onComplete) {
         left: 0;
         width: 100%;
         height: 100%;
-        background: rgba(0, 0, 0, 0.9);
+        background: rgba(5, 3, 8, 0.9);
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         z-index: 1000;
-        border-radius: 15px;
+        border-radius: 12px;
     `;
 
     const countdownNumber = document.createElement('div');
     countdownNumber.style.cssText = `
-        font-family: 'Orbitron', sans-serif;
-        font-size: 120px;
+        font-family: 'Cinzel', serif;
+        font-size: 96px;
         font-weight: bold;
-        color: #00ffff;
-        text-shadow: 0 0 30px #00ffff, 0 0 60px #00ffff, 0 0 90px #8B5CF6;
+        color: #c084fc;
+        text-shadow: 0 0 30px #a855f7, 0 0 60px #7e22ce, 0 0 90px #4c1d95;
         animation: countdownPulse 0.5s ease-in-out;
     `;
 
     const readyText = document.createElement('div');
     readyText.style.cssText = `
-        font-family: 'Orbitron', sans-serif;
-        font-size: 24px;
-        color: #a78bfa;
-        margin-top: 20px;
+        font-family: 'Cinzel', serif;
+        font-size: 20px;
+        color: #cbd5e1;
+        margin-top: 16px;
         text-transform: uppercase;
-        letter-spacing: 4px;
+        letter-spacing: 5px;
     `;
     readyText.textContent = 'GET READY';
 
@@ -524,61 +549,62 @@ window.showGameCountdown = function (containerEl, onComplete) {
             }
             @keyframes countdownGo {
                 0% { transform: scale(1); }
-                50% { transform: scale(1.5); color: #00ff00; text-shadow: 0 0 50px #00ff00; }
+                50% { transform: scale(1.5); color: #ffffff; text-shadow: 0 0 50px #a855f7; }
                 100% { transform: scale(2); opacity: 0; }
             }
         `;
         document.head.appendChild(style);
     }
 
-    // Find the game container to append the overlay
-    const gameContainer = containerEl.querySelector('.game-container');
-    if (gameContainer) {
-        gameContainer.style.position = 'relative';
-        gameContainer.appendChild(overlay);
-    } else {
-        containerEl.style.position = 'relative';
-        containerEl.appendChild(overlay);
-    }
+    // Mount inside canvas container so RESTART and CLOSE buttons remain clickable
+    const targetMount =
+        containerEl.querySelector('.game-canvas-wrap') ||
+        containerEl.querySelector('#grid-2048-container') ||
+        containerEl.querySelector('.game-container') ||
+        containerEl;
+    targetMount.style.position = 'relative';
+    targetMount.appendChild(overlay);
 
     let count = 3;
     countdownNumber.textContent = count;
-    countdownNumber.style.color = '#ff0000'; // Start with red
-    countdownNumber.style.textShadow = '0 0 30px #ff0000, 0 0 60px #ff0000, 0 0 90px #ff0000';
+    countdownNumber.style.color = '#7e22ce';
+    countdownNumber.style.textShadow = '0 0 30px #9333ea, 0 0 60px #6d28d9, 0 0 90px #4c1d95';
 
-    const countdownInterval = setInterval(() => {
+    window._activeCountdownInterval = setInterval(() => {
         count--;
         if (count > 0) {
             countdownNumber.textContent = count;
             countdownNumber.style.animation = 'none';
-            countdownNumber.offsetHeight; // Trigger reflow
+            countdownNumber.offsetHeight;
             countdownNumber.style.animation = 'countdownPulse 0.5s ease-in-out';
 
-            // Change color as countdown progresses: red -> orange -> yellow
             if (count === 2) {
-                countdownNumber.style.color = '#ff8800';
-                countdownNumber.style.textShadow = '0 0 30px #ff8800, 0 0 60px #ff8800, 0 0 90px #ff8800';
+                countdownNumber.style.color = '#a855f7';
+                countdownNumber.style.textShadow = '0 0 30px #a855f7, 0 0 60px #9333ea, 0 0 90px #6d28d9';
             }
             if (count === 1) {
-                countdownNumber.style.color = '#ffff00';
-                countdownNumber.style.textShadow = '0 0 30px #ffff00, 0 0 60px #ffff00, 0 0 90px #ffff00';
+                countdownNumber.style.color = '#e2e8f0';
+                countdownNumber.style.textShadow = '0 0 30px #e2e8f0, 0 0 60px #c084fc, 0 0 90px #9333ea';
             }
         } else {
+            clearInterval(window._activeCountdownInterval);
+            window._activeCountdownInterval = null;
+
             countdownNumber.textContent = 'GO!';
-            countdownNumber.style.color = '#00ff00';
-            countdownNumber.style.textShadow = '0 0 30px #00ff00, 0 0 60px #00ff00, 0 0 90px #00ff00';
-            countdownNumber.style.animation = 'countdownGo 0.5s ease-out forwards';
+            countdownNumber.style.color = '#ffffff';
+            countdownNumber.style.textShadow = '0 0 30px #ffffff, 0 0 60px #a855f7, 0 0 90px #7e22ce';
+            countdownNumber.style.animation = 'countdownGo 0.45s ease-out forwards';
             readyText.style.display = 'none';
 
-            setTimeout(() => {
+            window._activeCountdownTimeout = setTimeout(() => {
+                window._activeCountdownTimeout = null;
                 overlay.remove();
                 if (typeof onComplete === 'function') {
                     onComplete();
                 }
-            }, 500);
-            clearInterval(countdownInterval);
+            }, 450);
         }
-    }, 1000);
+    }, 850);
 };
 
 
@@ -762,12 +788,13 @@ function populateGamesGrid() {
     container.innerHTML = window.siteConfig.games.map((game, i) => `
         <div class="game-card glass-card" data-aos="zoom-in" data-aos-delay="${i * 50}" data-game="${game.id}">
             <div class="game-icon">${game.icon}</div>
-            <h3>${game.title}</h3>
-            <p>${game.desc}</p>
+            <h3 data-i18n="game.${game.id}.title">${game.title}</h3>
+            <p data-i18n="game.${game.id}.desc">${game.desc || game.done || ''}</p>
         </div>
     `).join('');
 
-    // Attach listeners to newly created cards
+    // Re-apply active language translations and attach listeners
+    if (window.MoshkoLang) window.MoshkoLang.apply();
     attachGameCardListeners();
 }
 
@@ -833,14 +860,13 @@ function initCoolMouse() {
         .cool-mouse-dot {
             width: 9px;
             height: 9px;
-            background: radial-gradient(circle, #fff 20%, #EC4899 80%);
+            background: radial-gradient(circle, #f8fafc 20%, #a855f7 85%);
             border-radius: 50%;
             position: fixed;
             pointer-events: none;
             z-index: 2147483648 !important;
             transform: translate(-50%, -50%);
-            box-shadow: 0 0 10px #EC4899, 0 0 22px rgba(139, 92, 246, 0.9);
-            /* No transition - instant snap to cursor for zero-lag feel */
+            box-shadow: 0 0 10px #a855f7, 0 0 22px rgba(109, 40, 217, 0.9);
         }
         /* Horizontal tick marks */
         .cool-mouse-dot::before {
@@ -849,7 +875,7 @@ function initCoolMouse() {
             width: 22px; height: 2px;
             top: 50%; left: 50%;
             transform: translate(-50%, -50%);
-            background: linear-gradient(90deg, #8B5CF6, transparent 28%, transparent 72%, #8B5CF6);
+            background: linear-gradient(90deg, #cbd5e1, transparent 28%, transparent 72%, #cbd5e1);
         }
         /* Vertical tick marks */
         .cool-mouse-dot::after {
@@ -858,13 +884,13 @@ function initCoolMouse() {
             width: 2px; height: 22px;
             top: 50%; left: 50%;
             transform: translate(-50%, -50%);
-            background: linear-gradient(180deg, #8B5CF6, transparent 28%, transparent 72%, #8B5CF6);
+            background: linear-gradient(180deg, #cbd5e1, transparent 28%, transparent 72%, #cbd5e1);
         }
 
         /* ── Outer rotating ring ── */
         .cool-mouse-ring {
-            width: 42px; height: 42px;
-            border: 2px dashed rgba(139, 92, 246, 0.7);
+            width: 40px; height: 40px;
+            border: 1.5px dashed rgba(192, 132, 252, 0.7);
             border-radius: 50%;
             position: fixed;
             pointer-events: none;
@@ -872,7 +898,7 @@ function initCoolMouse() {
             transform: translate(-50%, -50%);
             transition: width 0.15s, height 0.15s, border-color 0.15s, box-shadow 0.15s;
             animation: cursor-spin 4s linear infinite;
-            box-shadow: 0 0 8px rgba(139, 92, 246, 0.3);
+            box-shadow: 0 0 10px rgba(147, 51, 234, 0.35);
         }
         @keyframes cursor-spin {
             from { transform: translate(-50%, -50%) rotate(0deg); }
@@ -882,13 +908,13 @@ function initCoolMouse() {
         /* Hover states */
         .cool-mouse-dot.hovering {
             width: 12px; height: 12px;
-            box-shadow: 0 0 16px #EC4899, 0 0 36px rgba(139, 92, 246, 0.9);
+            box-shadow: 0 0 16px #e2e8f0, 0 0 36px rgba(168, 85, 247, 0.95);
         }
         .cool-mouse-ring.hovering {
-            width: 58px; height: 58px;
-            border-color: rgba(236, 72, 153, 0.85);
+            width: 56px; height: 56px;
+            border-color: rgba(226, 232, 240, 0.85);
             border-style: solid;
-            box-shadow: 0 0 16px rgba(236, 72, 153, 0.45);
+            box-shadow: 0 0 18px rgba(168, 85, 247, 0.6);
             animation: cursor-spin 1.5s linear infinite;
         }
     `;

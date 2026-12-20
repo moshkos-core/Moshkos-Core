@@ -5,12 +5,66 @@
 
 initTheme();
 
+window.getPageKeyFromPath = function (pathname) {
+    const clean = (pathname || window.location.pathname || '').replace(/\\/g, '/').toLowerCase();
+    const file = clean.split('/').pop() || 'index.html';
+    if (file === '' || file === 'index.html' || file === 'home.html') return 'home';
+    if (file === 'updates.html') return 'updates';
+    if (file === 'bar.html') return 'bar';
+    if (file === 'minecraft.html') return 'minecraft';
+    if (file === 'games.html') return 'games';
+    if (file === 'builds.html') return 'builds';
+    if (file === 'resource-pack.html') return 'resourcePack';
+    if (file === 'timeline.html') return 'timeline';
+    return null;
+};
+
+window.isPageEnabled = function (pageKey) {
+    if (!pageKey || !window.PAGES_CONFIG) return true;
+    if ((pageKey === 'builds' || pageKey === 'resourcePack' || pageKey === 'timeline') && window.PAGES_CONFIG.minecraft === false) {
+        return false;
+    }
+    return window.PAGES_CONFIG[pageKey] !== false;
+};
+
+function getHomePathForCurrentLocation() {
+    const normalizedPath = window.location.pathname.replace(/\\/g, '/');
+    if (normalizedPath.includes('/pages/minecraft/')) return '../../index.html';
+    if (normalizedPath.includes('/pages/')) return '../index.html';
+    return 'index.html';
+}
+
+function enforcePageVisibility() {
+    const currentKey = window.getPageKeyFromPath(window.location.pathname);
+    if (currentKey && currentKey !== 'home' && !window.isPageEnabled(currentKey)) {
+        window.location.replace(getHomePathForCurrentLocation());
+        return false;
+    }
+
+    // Hide any buttons/links on the page pointing to disabled pages
+    document.querySelectorAll('#main-content a[href]').forEach(link => {
+        const href = link.getAttribute('href');
+        if (!href || href.startsWith('http') || href.startsWith('#') || href.startsWith('mailto:')) return;
+        const targetKey = window.getPageKeyFromPath(href.split('?')[0].split('#')[0]);
+        if (targetKey && !window.isPageEnabled(targetKey)) {
+            link.style.display = 'none';
+        } else if (link.style.display === 'none') {
+            link.style.display = '';
+        }
+    });
+    return true;
+}
+
 async function initSharedComponents() {
+    if (!enforcePageVisibility()) return;
+    if (window.location.pathname.endsWith('bar.html')) {
+        document.documentElement.setAttribute('dir', 'ltr');
+        document.documentElement.setAttribute('lang', 'en');
+    }
     initTheme();
     syncAnimations();
     initBackground();
     await initNavbar();
-    initFooter();
     initFooter();
     initSettingsToggle();
     initRagdollPanel();
@@ -188,8 +242,8 @@ function initBackground() {
     resizeSC();
     window.addEventListener('resize', resizeSC);
 
-    const STAR_COUNT = 320;
-    // Seeded random for consistent stars on every page (even on full reloads)
+    const STAR_COUNT = 220;
+    // Seeded random for consistent arcane embers & twilight motes
     let state = 12345;
     function next() {
         state = (state * 48271) % 2147483647;
@@ -199,47 +253,56 @@ function initBackground() {
     const stars = Array.from({ length: STAR_COUNT }, () => ({
         x: next(),
         y: next(),
-        r: next() < 0.12 ? (1.4 + next() * 1.2)
-            : next() < 0.35 ? (0.7 + next() * 0.7)
-                : (0.2 + next() * 0.4),
-        speed: 0.3 + next() * 1.2,
+        r: next() < 0.14 ? (1.5 + next() * 1.4)
+            : next() < 0.42 ? (0.8 + next() * 0.7)
+                : (0.3 + next() * 0.45),
+        speed: 0.35 + next() * 1.15,
+        sway: 0.008 + next() * 0.015,
         offset: next() * Math.PI * 2,
-        tinted: next() < 0.18,
+        kind: next() < 0.55 ? 'violet' : (next() < 0.75 ? 'silver' : 'deep'),
     }));
 
     function drawStars(t) {
         sCtx.clearRect(0, 0, sc.width, sc.height);
         stars.forEach(s => {
             const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-            const alpha = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * s.speed + s.offset));
+            const alpha = 0.22 + 0.72 * (0.5 + 0.5 * Math.sin(t * s.speed + s.offset));
 
-            // Allow stars to naturally drift left slowly over time
-            const moveSpeed = s.speed * 0.015;
-            let driftingX = (s.x - t * moveSpeed) % 1;
-            if (driftingX < 0) driftingX += 1;
+            // Mystical embers drift gently upward with organic horizontal sway
+            const riseSpeed = s.speed * 0.016;
+            let risingY = (s.y - t * riseSpeed) % 1;
+            if (risingY < 0) risingY += 1;
+            let swayX = (s.x + Math.sin(t * 0.5 + s.offset) * s.sway) % 1;
+            if (swayX < 0) swayX += 1;
 
-            const px = driftingX * sc.width, py = s.y * sc.height;
+            const px = swayX * sc.width, py = risingY * sc.height;
 
             if (s.r > 1.2) {
-                const g = sCtx.createRadialGradient(px, py, 0, px, py, s.r * 3.5);
-                const color = isLight ? `rgba(124, 62, 237, ${alpha * 0.4})` : (s.tinted ? `rgba(200,170,255,${alpha})` : `rgba(255,255,255,${alpha})`);
-                g.addColorStop(0, color);
+                const g = sCtx.createRadialGradient(px, py, 0, px, py, s.r * 4.2);
+                const glowColor = isLight
+                    ? `rgba(109, 40, 217, ${alpha * 0.35})`
+                    : (s.kind === 'silver'
+                        ? `rgba(226, 232, 240, ${alpha * 0.55})`
+                        : `rgba(168, 85, 247, ${alpha * 0.85})`);
+                g.addColorStop(0, glowColor);
                 g.addColorStop(1, 'rgba(0,0,0,0)');
                 sCtx.beginPath();
-                sCtx.arc(px, py, s.r * 3.5, 0, Math.PI * 2);
+                sCtx.arc(px, py, s.r * 4.2, 0, Math.PI * 2);
                 sCtx.fillStyle = g;
                 sCtx.fill();
             }
             sCtx.beginPath();
             sCtx.arc(px, py, s.r, 0, Math.PI * 2);
             sCtx.globalAlpha = alpha;
-            sCtx.fillStyle = isLight ? '#7c3aed' : (s.tinted ? '#c4aaff' : '#ffffff');
+            sCtx.fillStyle = isLight
+                ? '#6d28d9'
+                : (s.kind === 'silver' ? '#cbd5e1' : (s.kind === 'deep' ? '#7e22ce' : '#c084fc'));
             sCtx.fill();
             sCtx.globalAlpha = 1;
         });
     }
 
-    // Shooting star canvas
+    // Arcane Energy Wisp canvas
     const shc = document.getElementById('shooting-canvas');
     const shCtx = shc.getContext('2d');
     function resizeSHC() { shc.width = window.innerWidth; shc.height = window.innerHeight; }
@@ -249,25 +312,25 @@ function initBackground() {
     function spawnShooter() {
         return {
             x: Math.random() * shc.width * 1.1,
-            y: Math.random() * shc.height * 0.45,
-            len: 110 + Math.random() * 150,
-            speed: 400 + Math.random() * 260,
-            angle: Math.PI / 5 + (Math.random() - 0.5) * 0.25,
+            y: Math.random() * shc.height * 0.55,
+            len: 90 + Math.random() * 130,
+            speed: 320 + Math.random() * 200,
+            angle: Math.PI / 5 + (Math.random() - 0.5) * 0.3,
             life: 0,
-            dur: 0.45 + Math.random() * 0.3,
-            pink: Math.random() < 0.28,
+            dur: 0.5 + Math.random() * 0.35,
+            silver: Math.random() < 0.3,
         };
     }
 
     let shooters = [];
-    let nextShot = 2 + Math.random() * 3;
+    let nextShot = 2.8 + Math.random() * 3.5;
 
     function drawShooters(dt) {
         shCtx.clearRect(0, 0, shc.width, shc.height);
         nextShot -= dt;
         if (nextShot <= 0) {
             shooters.push(spawnShooter());
-            nextShot = 2.5 + Math.random() * 4;
+            nextShot = 3 + Math.random() * 4.5;
         }
         shooters = shooters.filter(s => s.life < s.dur);
         shooters.forEach(s => {
@@ -280,19 +343,19 @@ function initBackground() {
             const ty = dy - Math.sin(s.angle) * s.len * p;
             const isLight = document.documentElement.getAttribute('data-theme') === 'light';
             const grad = shCtx.createLinearGradient(s.x + tx, s.y + ty, s.x + dx, s.y + dy);
-            grad.addColorStop(0, 'rgba(255,255,255,0)');
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
             if (isLight) {
-                grad.addColorStop(1, s.pink ? `rgba(236,72,153,${al * 0.8})` : `rgba(124,62,237,${al * 0.8})`);
+                grad.addColorStop(1, s.silver ? `rgba(71,85,105,${al * 0.5})` : `rgba(109,40,217,${al * 0.65})`);
             } else {
-                grad.addColorStop(1, s.pink
-                    ? `rgba(236,130,220,${al * 0.95})`
-                    : `rgba(255,255,255,${al * 0.92})`);
+                grad.addColorStop(1, s.silver
+                    ? `rgba(226,232,240,${al * 0.72})`
+                    : `rgba(168,85,247,${al * 0.88})`);
             }
             shCtx.beginPath();
             shCtx.moveTo(s.x + tx, s.y + ty);
             shCtx.lineTo(s.x + dx, s.y + dy);
             shCtx.strokeStyle = grad;
-            shCtx.lineWidth = 1.8;
+            shCtx.lineWidth = 1.5;
             shCtx.stroke();
         });
     }
@@ -403,11 +466,11 @@ async function initNavbar() {
             </div>
 
             <ul class="nav-menu" id="nav-menu">
-                <li><a href="${homeLink}" class="nav-link" data-i18n="nav.home">Home</a></li>
-                <li><a href="${pbase}updates.html" class="nav-link" data-i18n="nav.updates">Updates</a></li>
-                <li><a href="${pbase}bar.html" class="nav-link" data-i18n="nav.bar">Bar Menu</a></li>
-                <li><a href="${pbase}minecraft.html" class="nav-link" data-i18n="nav.minecraft">Minecraft</a></li>
-                <li><a href="${pbase}games.html" class="nav-link" data-i18n="nav.games">Games</a></li>
+                ${window.isPageEnabled('home') ? `<li><a href="${homeLink}" class="nav-link" data-i18n="nav.home">Home</a></li>` : ''}
+                ${window.isPageEnabled('updates') ? `<li><a href="${pbase}updates.html" class="nav-link" data-i18n="nav.updates">Updates</a></li>` : ''}
+                ${window.isPageEnabled('bar') ? `<li><a href="${pbase}bar.html" class="nav-link" data-i18n="nav.bar">Bar Menu</a></li>` : ''}
+                ${window.isPageEnabled('minecraft') ? `<li><a href="${pbase}minecraft.html" class="nav-link" data-i18n="nav.minecraft">Minecraft</a></li>` : ''}
+                ${window.isPageEnabled('games') ? `<li><a href="${pbase}games.html" class="nav-link" data-i18n="nav.games">Games</a></li>` : ''}
             </ul>
 
             <div class="hamburger" id="hamburger">
@@ -550,6 +613,11 @@ function initSPARouting() {
         const isSamePage = targetPath === currentPath;
 
         if (isInternal && !link.target && !link.href.includes('#')) {
+            const targetKey = window.getPageKeyFromPath(targetUrl.pathname);
+            if (targetKey && !window.isPageEnabled(targetKey)) {
+                e.preventDefault();
+                return;
+            }
             if (!isSamePage) {
                 e.preventDefault();
                 navigateTo(link.href);
@@ -666,7 +734,7 @@ window.addEventListener('lang-change', async () => {
 });
 
 /**
- * RAGDOLL CONTROL PANEL (Skin + Grenade Slot)
+ * RAGDOLL CONTROL PANEL (Reset + 4-Weapon Arsenal)
  */
 function initRagdollPanel() {
     if (document.getElementById('ragdoll-control-panel')) return;
@@ -675,72 +743,80 @@ function initRagdollPanel() {
     panel.id = 'ragdoll-control-panel';
     panel.className = 'ragdoll-control-panel';
 
-    const savedUser = localStorage.getItem('ragdoll_username') || '';
-
     panel.innerHTML = `
         <div class="skin-input-group">
-            <input type="text" id="skin-username-global" placeholder="Username" data-i18n="skin.placeholder" value="${savedUser}">
-            <button onclick="window.changeSkin(document.getElementById('skin-username-global').value)" class="panel-btn" data-i18n="skin.btn.change">Change</button>
             <button onclick="window.resetRagdoll()" class="panel-btn reset-btn" data-i18n="skin.btn.reset">Reset</button>
-            <div class="inventory-slot" id="grenade-slot" onmousedown="handleGrenadeSlotClick(event)">
-                <div class="grenade-icon"></div>
-                <div id="grenade-cooldown" class="cooldown-overlay"></div>
+            <div class="inventory-slot" id="grenade-slot" title="Bomb (1 / G)" onmousedown="handleWeaponSlotClick('bomb', event)" ontouchstart="handleWeaponSlotClick('bomb', event)">
+                <div class="bomb-icon"></div>
+                <span class="weapon-key-badge">1</span>
+                <div id="cooldown-bomb" class="cooldown-overlay"></div>
+            </div>
+            <div class="inventory-slot" id="anvil-slot" title="Heavy Anvil (2)" onmousedown="handleWeaponSlotClick('anvil', event)" ontouchstart="handleWeaponSlotClick('anvil', event)">
+                <div class="anvil-icon"></div>
+                <span class="weapon-key-badge">2</span>
+                <div id="cooldown-anvil" class="cooldown-overlay"></div>
+            </div>
+            <div class="inventory-slot" id="shock-slot" title="Plasma Shock Orb (3)" onmousedown="handleWeaponSlotClick('shock', event)" ontouchstart="handleWeaponSlotClick('shock', event)">
+                <div class="shock-icon"></div>
+                <span class="weapon-key-badge">3</span>
+                <div id="cooldown-shock" class="cooldown-overlay"></div>
+            </div>
+            <div class="inventory-slot" id="rocket-slot" title="Homing Rocket (4)" onmousedown="handleWeaponSlotClick('rocket', event)" ontouchstart="handleWeaponSlotClick('rocket', event)">
+                <div class="rocket-icon"></div>
+                <span class="weapon-key-badge">4</span>
+                <div id="cooldown-rocket" class="cooldown-overlay"></div>
             </div>
         </div>
     `;
 
     document.body.appendChild(panel);
-
-    // Sync input with storage updates
-    const input = document.getElementById('skin-username-global');
-    if (input) {
-        input.addEventListener('input', (e) => {
-            localStorage.setItem('ragdoll_username', e.target.value);
-        });
-    }
 }
 
-let lastGrenadeLog = 0;
-const GRENADE_COOLDOWN_MS = 4000;
+const WEAPON_COOLDOWNS = { bomb: 2200, anvil: 2400, shock: 2000, rocket: 2200 };
+const lastWeaponTimes = { bomb: 0, anvil: 0, shock: 0, rocket: 0 };
 
-window.handleGrenadeSlotClick = (e) => {
+window.handleWeaponSlotClick = (type, e) => {
     const now = Date.now();
-    if (now - lastGrenadeLog < GRENADE_COOLDOWN_MS) return;
-    
-    if (window.spawnAndDragGrenade) {
-        window.spawnAndDragGrenade(e);
-        lastGrenadeLog = now;
-        startGrenadeCooldownUI();
+    const cd = WEAPON_COOLDOWNS[type] || 2000;
+    if (now - (lastWeaponTimes[type] || 0) < cd) return;
+
+    if (window.spawnAndDragWeapon) {
+        window.spawnAndDragWeapon(type, e);
+        lastWeaponTimes[type] = now;
+        startWeaponCooldownUI(type, cd);
     }
 };
 
-function startGrenadeCooldownUI() {
-    const overlay = document.getElementById('grenade-cooldown');
+window.handleGrenadeSlotClick = (e) => window.handleWeaponSlotClick('bomb', e);
+
+function startWeaponCooldownUI(type, cd) {
+    const overlay = document.getElementById(`cooldown-${type}`);
     if (!overlay) return;
-    
+
     overlay.style.transition = 'none';
     overlay.style.height = '100%';
-    
-    // Force reflow
     overlay.offsetHeight;
-    
-    overlay.style.transition = `height ${GRENADE_COOLDOWN_MS}ms linear`;
+    overlay.style.transition = `height ${cd}ms linear`;
     overlay.style.height = '0%';
 }
 
 window.addEventListener('keydown', (e) => {
-    if (e.key.toLowerCase() === 'g') {
-        const activeElement = document.activeElement;
-        const isInput = activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA';
-        if (!isInput) {
-            const now = Date.now();
-            if (now - lastGrenadeLog >= GRENADE_COOLDOWN_MS) {
-                if (window.throwGrenade) {
-                    window.throwGrenade();
-                    lastGrenadeLog = now;
-                    startGrenadeCooldownUI();
-                }
-            }
-        }
+    if (document.body.classList.contains('ragdoll-disabled')) return;
+    const activeElement = document.activeElement;
+    if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA')) return;
+
+    const k = e.key.toLowerCase();
+    const keyMap = { 'g': 'bomb', '1': 'bomb', '2': 'anvil', '3': 'shock', '4': 'rocket' };
+    const type = keyMap[k];
+    if (!type) return;
+
+    const now = Date.now();
+    const cd = WEAPON_COOLDOWNS[type] || 2000;
+    if (now - (lastWeaponTimes[type] || 0) < cd) return;
+
+    if (window.spawnWeapon) {
+        window.spawnWeapon(type);
+        lastWeaponTimes[type] = now;
+        startWeaponCooldownUI(type, cd);
     }
 });

@@ -6,11 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Moshko's Custom Minecraft Resource Pack!">
     <title>Resource Pack - MOSHKO'S</title>
-    <link rel="stylesheet" href="../../design/style.css">
+    <link rel="icon" type="image/png" href="../../images/logo.png">
+    <link rel="stylesheet" href="../../design/style.css?v=22">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Inter:wght@300;400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800;900&family=Cinzel+Decorative:wght@700;900&family=Inter:wght@300;400;500;600;700&display=swap"
         rel="stylesheet">
     <link href="https://unpkg.com/aos@2.3.1/dist/aos.css" rel="stylesheet">
     <style>
@@ -65,9 +66,9 @@
             text-align: center;
             margin-top: 4rem;
             padding: 3rem;
-            background: linear-gradient(135deg, rgba(139, 92, 246, 0.1), rgba(236, 72, 153, 0.1));
-            border-radius: 20px;
-            border: 1px solid rgba(139, 92, 246, 0.3);
+            background: linear-gradient(135deg, rgba(76, 29, 149, 0.22), rgba(15, 10, 24, 0.85));
+            border-radius: 14px;
+            border: 1px solid rgba(168, 85, 247, 0.4);
         }
     </style>
 </head>
@@ -177,13 +178,9 @@
     </footer>
 
     <div id="ragdoll-container"></div>
-    <div class="skin-control-panel">
-        <input type="text" id="skin-username" placeholder="Minecraft Username" data-i18n="skin.placeholder" value="">
-        <button onclick="changeSkin(document.getElementById('skin-username').value)" data-i18n="skin.btn.change">Change Skin</button>
-        <button onclick="resetRagdoll()" style="background: #e74c3c;" data-i18n="skin.btn.reset">Reset</button>
-    </div>
 
     <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
+    <script src="../../data/pages_config.js?v=22"></script>
     <script src="../../data/info_data.js"></script>
     <script src="../../core/lang.js"></script>
     <script src="../../core/shared.js"></script>
